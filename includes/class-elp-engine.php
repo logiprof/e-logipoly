@@ -1,0 +1,1663 @@
+<?php
+/**
+ * Moteur de jeu d'un plateau virtuel.
+ *
+ * L'état (positions, argent, phase du tour, décision en attente) est un tableau JSON par plateau (table elp_plateaux).
+ * Les joueurs, les tirages de questions et de cartes, les cartes en main et les titres possédés restent dans LogiPOLY.
+ * Chaque action se fait sous verrou : charger, appliquer, enregistrer.
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class ELP_Engine {
+
+	const ENCHERE_S  = 30;   // Durée des enchères.
+	const PROPRIO_S  = 5;    // Fenêtre « le propriétaire répond à sa place ».
+	const VOTE_S     = 30;   // Vote des autres joueurs (réponse libre).
+	const CHOIX_S    = 60;   // Choix d'un joueur, d'une case ou d'un titre.
+	const INACTIF_S  = 120;  // Tour passé après 2 minutes sans action.
+	const QUAR_MAX   = 3;    // Quarantaine : 3 tours au maximum.
+
+	/** @var array plateau (ligne parties de LogiPOLY) */
+	public $p;
+	/** @var array état */
+	public $s;
+	/** @var array joueurs LogiPOLY par id */
+	public $lp = array();
+	/** @var string message pour le joueur qui agit */
+	public $msg = '';
+
+	public static function blank() {
+		return array(
+			'statut' => 'attente',
+			'j'      => array(),
+			'tour'   => 0,
+			'phase'  => 'lancer',
+			'des'    => array( 0, 0 ),
+			'rejouer' => false,
+			'p'      => null,
+			'effets' => array(),
+			'offres' => array(),
+			'log'    => array(),
+			'evt'    => 0,
+			'dernier' => null,
+			'actif'  => 0,
+			'seq'    => 0,
+		);
+	}
+
+	public function __construct( $p, $s ) {
+		$this->p = $p;
+		$this->s = array_merge( self::blank(), (array) $s );
+		$this->sync_players();
+	}
+
+	/* ================================================================ Outils */
+
+	/** Recharge les joueurs de LogiPOLY et ajoute les nouveaux à l'état. */
+	public function sync_players() {
+		$this->lp = array();
+		foreach ( LP_Game::joueurs( $this->p['id'] ) as $j ) {
+			$this->lp[ (int) $j['id'] ] = $j;
+			$k = (string) $j['id'];
+			if ( ! isset( $this->s['j'][ $k ] ) ) {
+				$this->s['j'][ $k ] = array(
+					'pos'   => 0,
+					'argent' => ELP_Board::DEPART,
+					'elim'  => false,
+					'qin'   => false,
+					'qn'    => 0,
+					'skip'  => 0,
+				);
+				if ( 'jeu' === $this->s['statut'] ) {
+					$this->log( $j['prenom'] . ' rejoint la partie avec ' . ELP_Board::DEPART . ' $.' );
+				}
+			}
+		}
+		// Joueurs retirés de LogiPOLY.
+		foreach ( array_keys( $this->s['j'] ) as $k ) {
+			if ( ! isset( $this->lp[ (int) $k ] ) ) {
+				$this->s['j'][ $k ]['elim'] = true;
+			}
+		}
+	}
+
+	public function name( $id ) {
+		return $this->lp[ (int) $id ]['prenom'] ?? 'Un joueur';
+	}
+
+	public function &pl( $id ) {
+		return $this->s['j'][ (string) (int) $id ];
+	}
+
+	/** Joueurs encore en jeu, dans l'ordre de jeu. */
+	public function actifs() {
+		$out = array();
+		foreach ( $this->lp as $id => $j ) {
+			if ( empty( $this->s['j'][ (string) $id ]['elim'] ) ) {
+				$out[] = (int) $id;
+			}
+		}
+		return $out;
+	}
+
+	public function others( $id ) {
+		return array_values( array_diff( $this->actifs(), array( (int) $id ) ) );
+	}
+
+	public function log( $txt, $kind = '' ) {
+		array_unshift( $this->s['log'], array( time(), $txt, $kind ) );
+		$this->s['log'] = array_slice( $this->s['log'], 0, 40 );
+		LP_DB::log( $this->p['id'], 0, $txt );
+	}
+
+	/** Évènement affiché sur les téléphones et au beamer (carte, dés, verdict…). */
+	public function event( $data ) {
+		++$this->s['evt'];
+		$data['n']          = $this->s['evt'];
+		$data['t']          = time();
+		$this->s['dernier'] = $data;
+	}
+
+	public function argent( $id ) {
+		return (int) ( $this->s['j'][ (string) (int) $id ]['argent'] ?? 0 );
+	}
+
+	/** Mouvement d'argent. $from ou $to = 0 : la banque. */
+	public function pay( $from, $to, $m, $why = '' ) {
+		$m = (int) $m;
+		if ( $m <= 0 || $from === $to ) {
+			return;
+		}
+		if ( $from ) {
+			$this->s['j'][ (string) $from ]['argent'] -= $m;
+		}
+		if ( $to ) {
+			$this->s['j'][ (string) $to ]['argent'] += $m;
+		}
+		$a = $from ? $this->name( $from ) : 'La banque';
+		$b = $to ? $this->name( $to ) : 'la banque';
+		$this->log( $a . ' → ' . $b . ' : ' . $m . ' $' . ( $why ? ' (' . $why . ')' : '' ) . '.', 'argent' );
+	}
+
+	/* --------------------------------------------------------------- Titres */
+
+	/** Possessions du plateau (LogiPOLY), par titre. */
+	public function owners() {
+		$out = array();
+		foreach ( LP_Game::possessions( $this->p ) as $o ) {
+			$out[ (int) $o['id'] ] = array(
+				'owner'      => (int) $o['joueur_id'],
+				'possession' => (int) $o['possession_id'],
+				'hypo'       => (bool) (int) $o['hypotheque_flag'],
+			);
+		}
+		return $out;
+	}
+
+	public function titles_of( $id ) {
+		return LP_Game::titles_of( $this->p, $id );
+	}
+
+	/** Frais à payer sur la case d'un titre (groupe complet ×2, barème des services, Black Friday). */
+	public function frais( $titre_id, $owner ) {
+		foreach ( $this->titles_of( $owner ) as $t ) {
+			if ( (int) $t['id'] === (int) $titre_id ) {
+				$f = (int) $t['frais'];
+				if ( $this->has_effet( 'black_friday', $owner ) ) {
+					$f *= 2;
+				}
+				return $f;
+			}
+		}
+		return 0;
+	}
+
+	public function give_title( $titre_id, $to ) {
+		global $wpdb;
+		$tp  = LP_DB::t( 'possessions' );
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT id FROM $tp WHERE partie_id = %d AND titre_id = %d", $this->p['id'], $titre_id ), ARRAY_A ); // phpcs:ignore
+		if ( $row ) {
+			if ( $to ) {
+				$wpdb->update( $tp, array( 'joueur_id' => (int) $to ), array( 'id' => $row['id'] ) );
+			} else {
+				$wpdb->delete( $tp, array( 'id' => $row['id'] ) );
+			}
+		} elseif ( $to ) {
+			$wpdb->insert(
+				$tp,
+				array(
+					'partie_id' => (int) $this->p['id'],
+					'joueur_id' => (int) $to,
+					'titre_id'  => (int) $titre_id,
+					'hypotheque' => 0,
+					'created'   => gmdate( 'Y-m-d H:i:s' ),
+				)
+			);
+		}
+	}
+
+	public function set_hypo( $titre_id, $flag ) {
+		global $wpdb;
+		$wpdb->update( LP_DB::t( 'possessions' ), array( 'hypotheque' => $flag ? 1 : 0 ), array( 'partie_id' => (int) $this->p['id'], 'titre_id' => (int) $titre_id ) );
+	}
+
+	/** Titre dans un groupe complet (ne peut pas être échangé ni pris). */
+	public function in_full_group( $titre_id, $owner ) {
+		foreach ( $this->titles_of( $owner ) as $t ) {
+			if ( (int) $t['id'] === (int) $titre_id ) {
+				return ! empty( $t['complet'] ) && 'entreprise' === $t['type'];
+			}
+		}
+		return false;
+	}
+
+	public function nb_entreprises( $id ) {
+		$n = 0;
+		foreach ( $this->titles_of( $id ) as $t ) {
+			if ( 'entreprise' === $t['type'] ) {
+				++$n;
+			}
+		}
+		return $n;
+	}
+
+	public function fortune( $id ) {
+		$f = $this->argent( $id );
+		foreach ( $this->titles_of( $id ) as $t ) {
+			$f += (int) $t['prix'];
+		}
+		return $f;
+	}
+
+	/* --------------------------------------------------------------- Effets */
+
+	public function has_effet( $type, $id ) {
+		foreach ( $this->s['effets'] as $e ) {
+			if ( $e['type'] === $type && (int) $e['j'] === (int) $id ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	public function add_effet( $type, $id ) {
+		if ( ! $this->has_effet( $type, $id ) ) {
+			$this->s['effets'][] = array( 'type' => $type, 'j' => (int) $id );
+		}
+	}
+
+	public function take_effet( $type, $id ) {
+		foreach ( $this->s['effets'] as $k => $e ) {
+			if ( $e['type'] === $type && (int) $e['j'] === (int) $id ) {
+				array_splice( $this->s['effets'], $k, 1 );
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/* ============================================================== Le tour */
+
+	public function current() {
+		return (int) $this->s['tour'];
+	}
+
+	/** Voisins dans l'ordre de jeu : « droite » = joueur précédent, « gauche » = joueur suivant (la main passe à gauche). */
+	public function voisin( $id, $cote ) {
+		$a = $this->actifs();
+		$n = count( $a );
+		$k = array_search( (int) $id, $a, true );
+		if ( $n < 2 || false === $k ) {
+			return 0;
+		}
+		return 'droite' === $cote ? $a[ ( $k + $n - 1 ) % $n ] : $a[ ( $k + 1 ) % $n ];
+	}
+
+	public function start() {
+		$a = $this->actifs();
+		if ( count( $a ) < 2 ) {
+			return new WP_Error( 'elp_joueurs', 'Il faut au moins 2 joueurs pour commencer.', array( 'status' => 400 ) );
+		}
+		$this->s['statut'] = 'jeu';
+		$this->s['tour']   = $a[0];
+		$this->s['phase']  = 'lancer';
+		$this->s['actif']  = time();
+		$this->log( 'La partie commence ! Chaque joueur reçoit ' . ELP_Board::DEPART . ' $. ' . $this->name( $a[0] ) . ' commence.' );
+		$this->event( array( 'type' => 'debut' ) );
+		return true;
+	}
+
+	public function next_turn() {
+		$a = $this->actifs();
+		if ( count( $a ) < 2 ) {
+			$this->finish_last();
+			return;
+		}
+		$k = array_search( $this->current(), $a, true );
+		$k = false === $k ? -1 : $k;
+		$next = 0;
+		for ( $step = 1; $step <= count( $a ) * 2; $step++ ) {
+			$id = $a[ ( $k + $step ) % count( $a ) ];
+			$pl = &$this->pl( $id );
+			if ( $pl['skip'] > 0 ) {
+				--$pl['skip'];
+				$this->log( $this->name( $id ) . ' passe son tour.' );
+				continue;
+			}
+			$next = $id;
+			break;
+		}
+		if ( ! $next ) {
+			$next = $a[ ( $k + 1 ) % count( $a ) ];
+		}
+		$this->s['tour']    = $next;
+		$this->s['phase']   = 'lancer';
+		$this->s['rejouer'] = false;
+		$this->s['relance'] = 0;
+		$this->s['p']       = null;
+		$this->s['actif']   = time();
+		$this->s['des']     = array( 0, 0 );
+		$this->s['qok']     = false;
+		if ( $this->take_effet( 'black_friday', $next ) ) {
+			$this->log( 'Fin du Black Friday de ' . $this->name( $next ) . '.' );
+		}
+		$this->event( array( 'type' => 'tour', 'j' => $next ) );
+	}
+
+	/** Un seul joueur reste : il gagne. */
+	public function finish_last() {
+		$a = $this->actifs();
+		if ( 'fin' !== $this->s['statut'] ) {
+			$this->s['statut'] = 'fin';
+			$this->s['p']      = null;
+			$this->log( $a ? $this->name( $a[0] ) . ' est le dernier joueur en jeu : bravo !' : 'Plus aucun joueur en jeu.' );
+			$this->event( array( 'type' => 'fin', 'j' => $a[0] ?? 0 ) );
+		}
+	}
+
+	/* ========================================================= Déplacements */
+
+	public function roll() {
+		$d1 = random_int( 1, 6 );
+		$d2 = random_int( 1, 6 );
+		$id = $this->current();
+		$this->s['des'] = array( $d1, $d2 );
+		$double6        = 6 === $d1 && 6 === $d2 && empty( $this->s['relance'] );
+		$this->s['rejouer'] = $double6;
+		if ( $double6 ) {
+			$this->s['relance'] = 1;
+		}
+		$this->log( $this->name( $id ) . ' lance les dés : ' . $d1 . ' + ' . $d2 . ' = ' . ( $d1 + $d2 ) . ( $double6 ? ' (double 6 : il rejouera)' : '' ) . '.', 'des' );
+		$this->event( array( 'type' => 'des', 'j' => $id, 'des' => array( $d1, $d2 ) ) );
+		$this->move( $id, $d1 + $d2 );
+	}
+
+	/** Avance (ou recule) de n cases, avec le salaire de GO en avançant. */
+	public function move( $id, $n, $land = true ) {
+		$pl   = &$this->pl( $id );
+		$from = (int) $pl['pos'];
+		$to   = ( ( $from + $n ) % ELP_Board::N + ELP_Board::N ) % ELP_Board::N;
+		$pl['pos'] = $to;
+		if ( $n > 0 && $from + $n >= ELP_Board::N ) {
+			$this->salaire( $id );
+		}
+		if ( $land ) {
+			$this->land( $id );
+		}
+	}
+
+	/** Va directement sur une case (en avançant ; $salaire : touche les 200 $ en passant par GO). */
+	public function go_to( $id, $case, $salaire, $land = true ) {
+		$pl   = &$this->pl( $id );
+		$from = (int) $pl['pos'];
+		$pl['pos'] = (int) $case;
+		if ( $salaire && ( $case <= $from ) ) {
+			$this->salaire( $id );
+		}
+		if ( $land ) {
+			$this->land( $id );
+		}
+	}
+
+	public function salaire( $id ) {
+		$m = ELP_Board::SALAIRE;
+		if ( ELP_Cards::consume( $id, 'contrat' ) ) {
+			$m = 400;
+			$this->log( $this->name( $id ) . ' utilise « Contrat longue durée ».' );
+		}
+		$this->pay( 0, $id, $m, 'passage par GO' );
+	}
+
+	public function enter_quarantine( $id ) {
+		$pl        = &$this->pl( $id );
+		$pl['pos'] = ELP_Board::QUARANTAINE;
+		$pl['qin'] = true;
+		$pl['qn']  = 0;
+		$this->log( $this->name( $id ) . ' part en Zone quarantaine.', 'quarantaine' );
+		if ( (int) $id === $this->current() ) {
+			$this->s['rejouer'] = false;
+		}
+	}
+
+	/* ============================================================== Cases */
+
+	public function land( $id ) {
+		$c  = ELP_Board::get( $this->s['j'][ (string) $id ]['pos'] );
+		$this->s['p'] = null;
+		switch ( $c['type'] ) {
+			case 'titre':
+				$this->land_titre( $id, $c );
+				break;
+			case 'chance':
+				$this->draw_chance( $id );
+				break;
+			case 'taxe':
+				if ( ELP_Cards::consume( $id, 'exoneration' ) ) {
+					$this->log( $this->name( $id ) . ' utilise « Exonération fiscale » : pas de ' . $c['nom'] . '.' );
+				} else {
+					$this->pay( $id, 0, $c['montant'], $c['nom'] );
+				}
+				break;
+			case 'battle':
+				$this->start_battle( $id, $c );
+				break;
+			case 'quarantaine':
+				$this->enter_quarantine( $id );
+				break;
+			case 'stockage':
+				$pl = &$this->pl( $id );
+				++$pl['skip'];
+				$this->log( $this->name( $id ) . ' est en Stockage temporaire : il passera son prochain tour.' );
+				break;
+			case 'express':
+				$this->log( $this->name( $id ) . ' prend la Livraison express jusqu’à GO (sans les 200 $).' );
+				$this->go_to( $id, ELP_Board::GO, false, false );
+				break;
+		}
+		$this->after_action();
+	}
+
+	/** Plus rien en attente : le joueur peut finir son tour (ou relancer après un double 6). */
+	public function after_action() {
+		if ( $this->s['p'] || 'jeu' !== $this->s['statut'] ) {
+			return;
+		}
+		$this->s['phase'] = $this->s['rejouer'] ? 'lancer' : 'fin';
+		$this->s['rejouer'] = false;
+	}
+
+	private function land_titre( $id, $c ) {
+		$owners = $this->owners();
+		$o      = $owners[ (int) $c['titre'] ] ?? null;
+		if ( ! $o ) {
+			$this->s['p'] = array(
+				'type'  => 'achat',
+				'j'     => $id,
+				'case'  => (int) $c['i'],
+				'titre' => (int) $c['titre'],
+				'prix'  => (int) $c['prix'],
+				'fin'   => time() + self::INACTIF_S,
+			);
+			return;
+		}
+		if ( $o['owner'] === (int) $id ) {
+			return;
+		}
+		if ( $o['hypo'] ) {
+			$this->log( $c['nom'] . ' est hypothéquée : ' . $this->name( $id ) . ' ne paie rien.' );
+			return;
+		}
+		if ( ! empty( $this->s['j'][ (string) $o['owner'] ]['elim'] ) ) {
+			return;
+		}
+		$frais = $this->frais( $c['titre'], $o['owner'] );
+		if ( 'service' === $c['kind'] ) {
+			$this->pay_frais( $id, $o['owner'], $frais, $c['nom'] );
+			return;
+		}
+		// Entreprise d'un concurrent : Carte Question, après la fenêtre du propriétaire.
+		$this->s['p'] = array(
+			'type'  => 'proprio',
+			'j'     => $id,
+			'owner' => $o['owner'],
+			'case'  => (int) $c['i'],
+			'titre' => (int) $c['titre'],
+			'frais' => $frais,
+			'fin'   => time() + self::PROPRIO_S,
+			'codes' => array(),
+		);
+	}
+
+	/** Frais logistiques (l'assurance les paie à la place du joueur). */
+	public function pay_frais( $from, $to, $m, $nom ) {
+		if ( ELP_Cards::consume( $from, 'assurance' ) ) {
+			$this->log( $this->name( $from ) . ' utilise « Assurance marchandise » : ' . $m . ' $ payés par l’assurance à ' . $this->name( $to ) . '.' );
+			$this->pay( 0, $to, $m, 'frais ' . $nom . ', payés par l’assurance' );
+			return;
+		}
+		$this->pay( $from, $to, $m, 'frais ' . $nom );
+	}
+
+	/* ============================================================ Questions */
+
+	/**
+	 * Tire une question (LogiPOLY : sans répétition sur le plateau, statistiques LogiBanque).
+	 *
+	 * @param int   $qui     joueur qui répond.
+	 * @param array $ctx     ce qui se passe après le verdict.
+	 * @param array $opts    duel => [a, b] ; aide => joueur ; heures, promo, chrono.
+	 */
+	public function ask( $qui, $ctx, $opts = array() ) {
+		$j   = $this->lp[ (int) $qui ] ?? null;
+		$tries = ! empty( $opts['duel'] ) ? 3 : 1;
+		$r   = null;
+		for ( $k = 0; $k < $tries; $k++ ) {
+			$r = LP_Draw::question( $this->p, $j, 'quarantaine' === ( $ctx['k'] ?? '' ) ? 'quarantaine' : 'normal' );
+			if ( is_wp_error( $r ) ) {
+				$this->log( $r->get_error_message() );
+				$this->s['p'] = null;
+				return false;
+			}
+			$q = LP_Bank::payload( (int) $this->tirage_item( $r['tirage'] ), true, (int) $r['tirage'] );
+			if ( empty( $opts['duel'] ) || $this->qcm( $q ) || $k === $tries - 1 ) {
+				break;
+			}
+			$this->cancel_tirage( $r['tirage'] );
+		}
+		if ( ! empty( $opts['duel'] ) && ! $this->qcm( $q ) ) {
+			// Pas de QCM : duel à l'oral, comme sur la table. Le joueur qui défie répond, puis l'autre s'il se trompe.
+			$opts['duel']      = array();
+			$ctx['oral_duel'] = true;
+			$qui               = (int) $ctx['a'];
+		}
+		$chrono = (int) $r['chrono'];
+		if ( $this->take_effet( 'flux_tendu', $qui ) ) {
+			$chrono          = 30;
+			$ctx['flux_tendu'] = true;
+		}
+		if ( ! empty( $opts['heures'] ) ) {
+			$chrono *= 2;
+		}
+		$this->s['p'] = array(
+			'type'   => 'question',
+			'j'      => $this->current(),
+			'qui'    => (int) $qui,
+			'tid'    => (int) $r['tirage'],
+			'q'      => $q,
+			'qcm'    => $this->qcm( $q ) && ( (int) $this->p['qcm'] || ! empty( $opts['duel'] ) ),
+			'bonnes' => LP_Draw::good_letters( $q ),
+			'chrono' => $chrono,
+			'debut'  => time(),
+			'fin'    => time() + $chrono,
+			'phase'  => 'repondre',
+			'votes'  => array(),
+			'ctx'    => $ctx,
+			'duel'   => array_values( array_map( 'intval', (array) ( $opts['duel'] ?? array() ) ) ),
+			'reps'   => array(),
+			'aide'   => (int) ( $opts['aide'] ?? 0 ),
+		);
+		$this->event( array( 'type' => 'question', 'j' => (int) $qui, 'tid' => (int) $r['tirage'] ) );
+		return true;
+	}
+
+	private function qcm( $q ) {
+		return in_array( $q['type'] ?? '', array( 'multiple-choice', 'boolean' ), true ) && ! empty( $q['choix'] );
+	}
+
+	private function tirage_item( $tid ) {
+		global $wpdb;
+		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT item_id FROM ' . LP_DB::t( 'tirages' ) . ' WHERE id = %d', $tid ) ); // phpcs:ignore
+	}
+
+	private function cancel_tirage( $tid ) {
+		global $wpdb;
+		$wpdb->update( LP_DB::t( 'tirages' ), array( 'verdict' => 'annule' ), array( 'id' => (int) $tid ) );
+	}
+
+	/** Verdict d'une question : LogiPOLY (tirage, PDF, bilan) et statistiques communes de LogiBanque. */
+	private function record( $q, $juste, $qui ) {
+		global $wpdb;
+		$wpdb->update( LP_DB::t( 'tirages' ), array( 'verdict' => $juste ? 'juste' : 'faux', 'joueur_id' => (int) $qui ), array( 'id' => (int) $q['tid'] ) );
+		LP_Bank::record( (int) ( $q['q']['id'] ?? 0 ), (bool) $juste );
+	}
+
+	/** Réponse touchée (QCM). */
+	public function choose( $id, $letters ) {
+		$q = &$this->s['p'];
+		if ( ! $q || 'question' !== $q['type'] || 'repondre' !== $q['phase'] || ! $q['qcm'] ) {
+			return new WP_Error( 'elp_q', 'Pas de question à choix en cours.', array( 'status' => 409 ) );
+		}
+		$letters = array_values( array_unique( array_intersect( array_map( 'strval', (array) $letters ), wp_list_pluck( $q['q']['choix'], 'lettre' ) ) ) );
+		sort( $letters );
+		$good = $q['bonnes'];
+		sort( $good );
+		$ok = $letters && $letters === $good;
+		if ( $q['duel'] ) {
+			if ( ! in_array( (int) $id, $q['duel'], true ) || isset( $q['reps'][ (string) $id ] ) ) {
+				return new WP_Error( 'elp_q', 'Tu as déjà répondu.', array( 'status' => 409 ) );
+			}
+			$q['reps'][ (string) $id ] = array( 'l' => $letters, 'ok' => $ok );
+			if ( $ok ) {
+				$this->verdict( true, (int) $id, $letters );
+			} elseif ( count( $q['reps'] ) >= count( $q['duel'] ) ) {
+				$this->verdict( false, 0, $letters );
+			}
+			return true;
+		}
+		if ( (int) $id !== (int) $q['qui'] ) {
+			return new WP_Error( 'elp_q', 'Ce n’est pas ta question.', array( 'status' => 403 ) );
+		}
+		$this->verdict( $ok, (int) $id, $letters );
+		return true;
+	}
+
+	/** Réponse orale donnée : les autres joueurs votent. */
+	public function answered( $id ) {
+		$q = &$this->s['p'];
+		if ( ! $q || 'question' !== $q['type'] || 'repondre' !== $q['phase'] || (int) $id !== (int) $q['qui'] ) {
+			return new WP_Error( 'elp_q', 'Pas de réponse attendue de ta part.', array( 'status' => 409 ) );
+		}
+		$this->to_vote();
+		return true;
+	}
+
+	private function to_vote() {
+		$q          = &$this->s['p'];
+		$q['phase'] = 'vote';
+		$q['fin']   = time() + self::VOTE_S;
+		$q['votants'] = $this->others( $q['qui'] );
+		if ( ! $q['votants'] ) {
+			$q['votants'] = array( (int) $q['qui'] ); // Seul en jeu : il se corrige lui-même.
+		}
+	}
+
+	public function vote( $id, $juste ) {
+		$q = &$this->s['p'];
+		if ( ! $q || 'question' !== $q['type'] || 'vote' !== $q['phase'] || ! in_array( (int) $id, $q['votants'], true ) ) {
+			return new WP_Error( 'elp_q', 'Pas de vote pour toi.', array( 'status' => 409 ) );
+		}
+		$q['votes'][ (string) $id ] = (bool) $juste;
+		if ( count( $q['votes'] ) >= count( $q['votants'] ) ) {
+			$this->close_vote();
+		}
+		return true;
+	}
+
+	private function close_vote() {
+		$q   = $this->s['p'];
+		$yes = count( array_filter( $q['votes'] ) );
+		$no  = count( $q['votes'] ) - $yes;
+		$this->verdict( $yes >= $no, (int) $q['qui'], array(), $q['votes'] ? ( $yes . ' juste · ' . $no . ' faux' ) : 'aucun vote' );
+	}
+
+	/**
+	 * Verdict : enregistre, affiche, puis applique les conséquences selon le contexte.
+	 */
+	public function verdict( $juste, $qui, $letters = array(), $votes = '' ) {
+		$q = $this->s['p'];
+		if ( ! $q || 'question' !== $q['type'] ) {
+			return;
+		}
+		$qui = $qui ? $qui : (int) $q['qui'];
+		// Duel à l'oral : après une erreur, l'autre joueur tente la même question.
+		if ( ! $juste && ! empty( $q['ctx']['oral_duel'] ) && empty( $q['ctx']['tour2'] ) ) {
+			$other = (int) $q['qui'] === (int) $q['ctx']['a'] ? (int) $q['ctx']['b'] : (int) $q['ctx']['a'];
+			$this->log( $this->name( $q['qui'] ) . ' se trompe : ' . $this->name( $other ) . ' tente la même question.' );
+			$this->s['p']['qui']         = $other;
+			$this->s['p']['phase']       = 'repondre';
+			$this->s['p']['votes']       = array();
+			$this->s['p']['fin']         = time() + (int) $q['chrono'];
+			$this->s['p']['debut']       = time();
+			$this->s['p']['ctx']['tour2'] = true;
+			return;
+		}
+		// Seconde chance : nouvelle question après une erreur (pas en duel).
+		if ( ! $juste && ! $q['duel'] && empty( $q['ctx']['seconde'] ) && ELP_Cards::consume( $q['qui'], 'seconde' ) ) {
+			$this->record( $q, false, $q['qui'] );
+			$this->log( $this->name( $q['qui'] ) . ' utilise « Seconde chance » : nouvelle question.' );
+			$ctx            = $q['ctx'];
+			$ctx['seconde'] = true;
+			$this->ask( $q['qui'], $ctx );
+			return;
+		}
+		$this->record( $q, $juste, $qui );
+		$this->event(
+			array(
+				'type'        => 'verdict',
+				'j'           => $qui,
+				'juste'       => (bool) $juste,
+				'texte'       => $q['q']['texte'] ?? '',
+				'reponse'     => $q['q']['reponse'] ?? array(),
+				'explication' => $q['q']['explication'] ?? '',
+				'choisis'     => $letters,
+				'bonnes'      => $q['bonnes'],
+				'votes'       => $votes,
+				'duel'        => $q['duel'],
+			)
+		);
+		$this->log( $this->name( $qui ) . ( $juste ? ' répond juste.' : ' se trompe.' ), $juste ? 'juste' : 'faux' );
+		$this->s['p'] = null;
+		$ctx          = $q['ctx'];
+		if ( ! empty( $ctx['flux_tendu'] ) && $juste ) {
+			$this->pay( 0, $qui, 100, 'Flux tendu réussi' );
+		}
+		if ( $q['aide'] && $juste ) {
+			$this->pay( $q['qui'], $q['aide'], 50, 'Hotline logistique' );
+		}
+		$this->consequence( $ctx, (bool) $juste, $qui, $q );
+		$this->after_action();
+	}
+
+	private function consequence( $ctx, $juste, $qui, $q ) {
+		$cur = $this->current();
+		switch ( $ctx['k'] ?? '' ) {
+			case 'loyer':
+				$v = (int) $ctx['visiteur'];
+				$o = (int) $ctx['owner'];
+				if ( $qui === $v ) {
+					if ( $juste && ! empty( $ctx['promo'] ) ) {
+						$this->pay( $o, $v, 2 * (int) $ctx['frais'], 'Code promo' );
+					} elseif ( ! $juste ) {
+						$this->pay_frais( $v, $o, (int) $ctx['frais'], $ctx['nom'] );
+					}
+				} elseif ( $juste ) {
+					$this->pay_frais( $v, $o, (int) $ctx['frais'], $ctx['nom'] );
+				} elseif ( ELP_Cards::consume( $o, 'expert' ) ) {
+					$this->log( $this->name( $o ) . ' utilise « Expert reconnu » : pas de 100 $ à verser.' );
+				} else {
+					$this->pay( $o, $v, 100, 'le propriétaire s’est trompé' );
+				}
+				break;
+			case 'quarantaine':
+				$pl = &$this->pl( $qui );
+				++$pl['qn'];
+				if ( $juste ) {
+					$pl['qin'] = false;
+					$this->log( $this->name( $qui ) . ' sort de quarantaine.' );
+					$this->s['phase'] = 'lancer';
+					$this->s['qok']   = true;
+				} elseif ( $pl['qn'] >= self::QUAR_MAX ) {
+					$pl['qin'] = false;
+					$this->log( $this->name( $qui ) . ' sort de quarantaine après ' . self::QUAR_MAX . ' tours (au prochain tour).' );
+				}
+				break;
+			case 'serie':
+				$ok = (int) $ctx['ok'] + ( $juste ? 1 : 0 );
+				$n  = (int) $ctx['n'] + 1;
+				if ( ! $juste ) {
+					$this->pay( $cur, 0, (int) $ctx['perte'], $ctx['carte'] );
+				} elseif ( $n >= 2 ) {
+					$this->pay( 0, $cur, (int) $ctx['gain'], $ctx['carte'] );
+				} else {
+					$ctx['ok'] = $ok;
+					$ctx['n']  = $n;
+					unset( $ctx['seconde'] );
+					$this->ask( $cur, $ctx );
+				}
+				break;
+			case 'pari':
+				if ( $juste ) {
+					$this->pay( (int) $ctx['cible'], $cur, (int) $ctx['m'], $ctx['carte'] );
+				}
+				break;
+			case 'audit':
+				if ( $juste ) {
+					$this->pay( $cur, (int) $ctx['cible'], 50, 'Audit surprise' );
+				} else {
+					$this->pay( (int) $ctx['cible'], $cur, 150, 'Audit surprise' );
+				}
+				break;
+			case 'inventaire':
+				if ( ! $juste ) {
+					$this->pay( $qui, 0, 50, 'Inventaire tournant' );
+				}
+				$queue = (array) $ctx['queue'];
+				if ( $queue ) {
+					$next         = array_shift( $queue );
+					$ctx['queue'] = $queue;
+					unset( $ctx['seconde'] );
+					$this->ask( $next, $ctx );
+				}
+				break;
+			case 'duel':
+				$a = (int) $ctx['a'];
+				$b = (int) $ctx['b'];
+				if ( $juste ) {
+					$loser = $qui === $a ? $b : $a;
+					$this->pay( $loser, $qui, (int) $ctx['mise'], $ctx['carte'] );
+				} elseif ( ! empty( $ctx['battle'] ) ) {
+					$this->pay( $a, 0, 100, 'Battle : personne n’a trouvé' );
+					$this->pay( $b, 0, 100, 'Battle : personne n’a trouvé' );
+				}
+				break;
+		}
+	}
+
+	/* ========================================================== Chance */
+
+	public function draw_chance( $id ) {
+		$j = $this->lp[ (int) $id ];
+		$c = LP_Draw::chance( $this->p, $j );
+		if ( is_wp_error( $c ) ) {
+			$this->log( $c->get_error_message() );
+			return;
+		}
+		$e = ELP_Cards::effect( $c );
+		$this->event( array( 'type' => 'chance', 'j' => $id, 'titre' => $c['titre'], 'texte' => $c['texte'], 'garde' => 'code' === $e['k'] ) );
+		$this->log( $this->name( $id ) . ' tire la carte Chance « ' . $c['titre'] . ' ».', 'chance' );
+		$this->apply_card( $id, $e, $c );
+	}
+
+	private function apply_card( $id, $e, $c ) {
+		$titre = $c['titre'];
+		switch ( $e['k'] ) {
+			case 'aller':
+				$this->go_to( $id, $e['case'], ! empty( $e['salaire'] ), false );
+				break;
+			case 'avancer':
+				$this->move( $id, (int) $e['n'] );
+				return;
+			case 'urgente':
+				$case = ELP_Board::case_of_name( $e['nom'] );
+				if ( $case >= 0 ) {
+					$this->go_to( $id, $case, false );
+					return;
+				}
+				break;
+			case 'banque':
+				$e['m'] > 0 ? $this->pay( 0, $id, $e['m'], $titre ) : $this->pay( $id, 0, -$e['m'], $titre );
+				break;
+			case 'chacun':
+				foreach ( $this->others( $id ) as $o ) {
+					$e['m'] > 0 ? $this->pay( $o, $id, $e['m'], $titre ) : $this->pay( $id, $o, -$e['m'], $titre );
+				}
+				break;
+			case 'par_entreprise':
+				$n = $this->nb_entreprises( $id );
+				$m = abs( (int) $e['m'] ) * $n;
+				if ( $m ) {
+					$e['m'] > 0 ? $this->pay( 0, $id, $m, $titre . ' (' . $n . ' entreprises)' ) : $this->pay( $id, 0, $m, $titre . ' (' . $n . ' entreprises)' );
+				} else {
+					$this->log( $this->name( $id ) . ' n’a aucune entreprise : rien à ' . ( $e['m'] > 0 ? 'recevoir' : 'payer' ) . '.' );
+				}
+				break;
+			case 'ristourne':
+				$v = $this->voisin( $id, $e['cote'] );
+				if ( $v ) {
+					$this->pay( $v, $id, $e['m'], $titre );
+				}
+				break;
+			case 'quarantaine':
+				$this->enter_quarantine( $id );
+				break;
+			case 'greve':
+				foreach ( array_unique( array_filter( array( $this->voisin( $id, 'droite' ), $this->voisin( $id, 'gauche' ) ) ) ) as $v ) {
+					$pl = &$this->pl( $v );
+					++$pl['skip'];
+					$this->log( $this->name( $v ) . ' passera son prochain tour (grève).' );
+					unset( $pl );
+				}
+				break;
+			case 'chariot':
+				$me   = (int) $this->s['j'][ (string) $id ]['pos'];
+				$best = 0;
+				$dist = 99;
+				foreach ( $this->others( $id ) as $o ) {
+					$d = ( (int) $this->s['j'][ (string) $o ]['pos'] - $me + ELP_Board::N ) % ELP_Board::N;
+					if ( $d > 0 && $d < $dist ) {
+						$dist = $d;
+						$best = $o;
+					}
+				}
+				if ( $best ) {
+					$pl        = &$this->pl( $best );
+					$pl['pos'] = ( $pl['pos'] - 3 + ELP_Board::N ) % ELP_Board::N;
+					$this->log( $this->name( $best ) . ' recule de 3 cases (Chariot fou).' );
+				} else {
+					$this->log( 'Aucun pion devant ' . $this->name( $id ) . ' : le chariot passe sans dégâts.' );
+				}
+				break;
+			case 'robin':
+				$a = $this->actifs();
+				usort(
+					$a,
+					function ( $x, $y ) {
+						return $this->argent( $y ) <=> $this->argent( $x );
+					}
+				);
+				if ( count( $a ) >= 2 ) {
+					$this->pay( $a[0], end( $a ), 150, 'Robin des quais' );
+				}
+				break;
+			case 'flux_tendu':
+				$this->add_effet( 'flux_tendu', $id );
+				break;
+			case 'black_friday':
+				$this->add_effet( 'black_friday', $id );
+				$this->log( 'Black Friday pour ' . $this->name( $id ) . ' : ses frais sont doublés jusqu’à son prochain tour.' );
+				break;
+			case 'palette':
+				$m = (int) ( ceil( max( 0, $this->argent( $id ) ) * 0.1 / 50 ) * 50 );
+				$this->pay( $id, 0, $m, $titre );
+				break;
+			case 'rejouer':
+				$this->s['rejouer'] = true;
+				break;
+			case 'serie':
+				$this->ask( $id, array( 'k' => 'serie', 'n' => 0, 'ok' => 0, 'gain' => $e['gain'], 'perte' => $e['perte'], 'carte' => $titre ) );
+				break;
+			case 'inventaire':
+				// Le joueur qui tire la carte répond en premier, puis les autres dans l'ordre de jeu.
+				$queue = array_values( array_diff( $this->actifs(), array( $id ) ) );
+				$this->ask( $id, array( 'k' => 'inventaire', 'queue' => $queue, 'carte' => $titre ) );
+				break;
+			case 'duel_riche':
+				$o = $this->others( $id );
+				usort(
+					$o,
+					function ( $x, $y ) {
+						return $this->fortune( $y ) <=> $this->fortune( $x );
+					}
+				);
+				if ( $o ) {
+					$this->ask( $id, array( 'k' => 'duel', 'a' => $id, 'b' => $o[0], 'mise' => 100, 'carte' => $titre ), array( 'duel' => array( $id, $o[0] ) ) );
+				}
+				break;
+			case 'partenaire':
+			case 'peu_fiable':
+			case 'penalite':
+			case 'pari':
+			case 'audit':
+				$this->choice( $id, 'joueur', $e, $titre, $this->others( $id ) );
+				break;
+			case 'sur_mesure':
+				$opts = array();
+				foreach ( ELP_Board::cases() as $cc ) {
+					if ( ELP_Board::QUARANTAINE !== (int) $cc['i'] ) {
+						$opts[] = (int) $cc['i'];
+					}
+				}
+				$this->choice( $id, 'case', $e, $titre, $opts );
+				break;
+			case 'echange':
+			case 'opa':
+			case 'fusion':
+				$mine   = array();
+				$theirs = array();
+				foreach ( $this->owners() as $tid => $o ) {
+					if ( ! empty( $this->s['j'][ (string) $o['owner'] ]['elim'] ) ) {
+						continue;
+					}
+					if ( $o['owner'] === (int) $id ) {
+						$mine[] = $tid;
+					} elseif ( ! $this->in_full_group( $tid, $o['owner'] ) ) {
+						$theirs[] = $tid;
+					}
+				}
+				if ( ! $theirs || ( 'echange' === $e['k'] && ! $mine ) ) {
+					$this->log( 'Aucun titre ne peut être ' . ( 'echange' === $e['k'] ? 'échangé' : 'pris' ) . ' : la carte « ' . $titre . ' » n’a pas d’effet.' );
+					break;
+				}
+				$this->choice( $id, 'titre', $e, $titre, $theirs, $mine );
+				break;
+		}
+	}
+
+	/** Choix demandé au joueur (concurrent, case, titre). */
+	private function choice( $id, $kind, $e, $titre, $options, $mine = array() ) {
+		if ( ! $options ) {
+			$this->log( 'Personne à choisir : la carte « ' . $titre . ' » n’a pas d’effet.' );
+			return;
+		}
+		$this->s['p'] = array(
+			'type'    => 'choix',
+			'j'       => $id,
+			'kind'    => $kind,
+			'e'       => $e,
+			'carte'   => $titre,
+			'options' => array_values( $options ),
+			'mine'    => array_values( $mine ),
+			'fin'     => time() + self::CHOIX_S,
+		);
+	}
+
+	public function do_choice( $id, $val, $val2 = 0 ) {
+		$c = $this->s['p'];
+		if ( ! $c || 'choix' !== $c['type'] || (int) $c['j'] !== (int) $id ) {
+			return new WP_Error( 'elp_choix', 'Aucun choix en attente.', array( 'status' => 409 ) );
+		}
+		$val = (int) $val;
+		if ( ! in_array( $val, $c['options'], true ) ) {
+			return new WP_Error( 'elp_choix', 'Choix impossible.', array( 'status' => 400 ) );
+		}
+		if ( 'echange' === $c['e']['k'] && ! in_array( (int) $val2, $c['mine'], true ) ) {
+			return new WP_Error( 'elp_choix', 'Choisis aussi le titre que tu donnes.', array( 'status' => 400 ) );
+		}
+		$this->s['p'] = null;
+		$e     = $c['e'];
+		$titre = $c['carte'];
+		switch ( $e['k'] ) {
+			case 'partenaire':
+				$this->pay( 0, $id, 100, $titre );
+				$this->pay( 0, $val, 100, $titre );
+				break;
+			case 'peu_fiable':
+				foreach ( $this->actifs() as $o ) {
+					if ( $o !== $val ) {
+						$this->pay( 0, $o, 50, $titre );
+					}
+				}
+				break;
+			case 'penalite':
+				foreach ( $this->others( $val ) as $o ) {
+					$this->pay( $val, $o, 50, $titre );
+				}
+				break;
+			case 'pari':
+				$this->ask( $id, array( 'k' => 'pari', 'cible' => $val, 'm' => $e['m'], 'carte' => $titre ) );
+				break;
+			case 'audit':
+				$this->ask( $val, array( 'k' => 'audit', 'cible' => $val, 'carte' => $titre ) );
+				break;
+			case 'sur_mesure':
+				$this->log( $this->name( $id ) . ' choisit sa livraison : ' . ELP_Board::get( $val )['nom'] . '.' );
+				$this->go_to( $id, $val, true );
+				return true;
+			case 'echange':
+			case 'opa':
+			case 'fusion':
+				$owners = $this->owners();
+				$o      = $owners[ $val ]['owner'] ?? 0;
+				$nom    = ELP_Board::get( ELP_Board::case_of_titre( $val ) )['nom'] ?? 'un titre';
+				if ( 'echange' === $e['k'] ) {
+					$this->give_title( $val, $id );
+					$this->give_title( (int) $val2, $o );
+					$nom2 = ELP_Board::get( ELP_Board::case_of_titre( $val2 ) )['nom'] ?? 'un titre';
+					$this->log( $this->name( $id ) . ' échange ' . $nom2 . ' contre ' . $nom . ' de ' . $this->name( $o ) . '.' );
+				} elseif ( 'opa' === $e['k'] ) {
+					$this->give_title( $val, $id );
+					$this->log( $this->name( $id ) . ' prend ' . $nom . ' à ' . $this->name( $o ) . ' (OPA hostile).' );
+				} else {
+					$prix = (int) ( ELP_Board::get( ELP_Board::case_of_titre( $val ) )['prix'] ?? 0 );
+					$this->pay( $id, $o, $prix, 'rachat de ' . $nom );
+					$this->give_title( $val, $id );
+				}
+				break;
+		}
+		$this->after_action();
+		return true;
+	}
+
+	/* ============================================================ Battle */
+
+	private function start_battle( $id, $c ) {
+		$opts = array();
+		if ( 2 === (int) $c['i'] ) {
+			$v = $this->voisin( $id, 'droite' );
+			if ( $v ) {
+				$this->ask( $id, array( 'k' => 'duel', 'a' => $id, 'b' => $v, 'mise' => $c['mise'], 'battle' => true, 'carte' => 'Battle' ), array( 'duel' => array( $id, $v ) ) );
+			}
+			return;
+		}
+		$opts = $this->others( $id );
+		$this->s['p'] = array(
+			'type'    => 'choix',
+			'j'       => $id,
+			'kind'    => 'joueur',
+			'e'       => array( 'k' => 'battle', 'mise' => $c['mise'] ),
+			'carte'   => 'Battle ' . $c['mise'] . ' $',
+			'options' => $opts,
+			'mine'    => array(),
+			'fin'     => time() + self::CHOIX_S,
+		);
+	}
+
+	/* ============================================================ Achat */
+
+	public function buy( $id, $code ) {
+		$a = $this->s['p'];
+		if ( ! $a || 'achat' !== $a['type'] || (int) $a['j'] !== (int) $id ) {
+			return new WP_Error( 'elp_achat', 'Rien à acheter.', array( 'status' => 409 ) );
+		}
+		$prix = (int) $a['prix'];
+		$why  = '';
+		if ( 'liquidation' === $code && ELP_Cards::find( $id, 'liquidation' ) ) {
+			$prix = (int) ceil( $prix / 2 );
+			ELP_Cards::consume( $id, 'liquidation' );
+			$why = ' avec « Liquidation de stock »';
+		} elseif ( 'remise' === $code && ELP_Cards::find( $id, 'remise' ) ) {
+			$prix = max( 0, $prix - 100 );
+			ELP_Cards::consume( $id, 'remise' );
+			$why = ' avec « Remise fournisseur »';
+		}
+		if ( $this->argent( $id ) < $prix ) {
+			return new WP_Error( 'elp_argent', 'Tu n’as pas assez d’argent : passe, et l’entreprise sera mise aux enchères.', array( 'status' => 400 ) );
+		}
+		$c = ELP_Board::get( $a['case'] );
+		$this->pay( $id, 0, $prix, 'achat de ' . $c['nom'] . $why );
+		$this->give_title( $a['titre'], $id );
+		$this->event( array( 'type' => 'achat', 'j' => $id, 'case' => $a['case'] ) );
+		$this->s['p'] = null;
+		$this->after_action();
+		return true;
+	}
+
+	public function pass( $id ) {
+		$a = $this->s['p'];
+		if ( ! $a || 'achat' !== $a['type'] || (int) $a['j'] !== (int) $id ) {
+			return new WP_Error( 'elp_achat', 'Rien à acheter.', array( 'status' => 409 ) );
+		}
+		$c = ELP_Board::get( $a['case'] );
+		if ( ! $this->others( $id ) ) {
+			$this->s['p'] = null;
+			$this->after_action();
+			return true;
+		}
+		$this->log( $this->name( $id ) . ' n’achète pas ' . $c['nom'] . ' : enchères pendant ' . self::ENCHERE_S . ' secondes.' );
+		$this->s['p'] = array(
+			'type'  => 'enchere',
+			'j'     => $id,
+			'case'  => $a['case'],
+			'titre' => $a['titre'],
+			'fin'   => time() + self::ENCHERE_S,
+			'best'  => 0,
+			'm'     => 0,
+		);
+		return true;
+	}
+
+	public function bid( $id, $m ) {
+		$e = &$this->s['p'];
+		$m = (int) $m;
+		if ( ! $e || 'enchere' !== $e['type'] || (int) $e['j'] === (int) $id || ! in_array( (int) $id, $this->actifs(), true ) ) {
+			return new WP_Error( 'elp_enchere', 'Pas d’enchère pour toi.', array( 'status' => 409 ) );
+		}
+		if ( $m <= (int) $e['m'] ) {
+			return new WP_Error( 'elp_enchere', 'Propose plus que ' . (int) $e['m'] . ' $.', array( 'status' => 400 ) );
+		}
+		if ( $m > $this->argent( $id ) ) {
+			return new WP_Error( 'elp_enchere', 'Tu n’as que ' . $this->argent( $id ) . ' $.', array( 'status' => 400 ) );
+		}
+		$e['best'] = (int) $id;
+		$e['m']    = $m;
+		$e['fin']  = max( (int) $e['fin'], time() + 5 );
+		$this->log( $this->name( $id ) . ' enchérit : ' . $m . ' $.' );
+		return true;
+	}
+
+	private function close_auction() {
+		$e = $this->s['p'];
+		$c = ELP_Board::get( $e['case'] );
+		$this->s['p'] = null;
+		if ( $e['best'] && $this->argent( $e['best'] ) >= $e['m'] ) {
+			$this->pay( $e['best'], 0, $e['m'], 'enchère pour ' . $c['nom'] );
+			$this->give_title( $e['titre'], $e['best'] );
+			$this->event( array( 'type' => 'achat', 'j' => $e['best'], 'case' => $e['case'] ) );
+		} else {
+			$this->log( 'Personne n’a enchéri : ' . $c['nom'] . ' reste à la banque.' );
+		}
+		$this->after_action();
+	}
+
+	/* ======================================================= Gestion des titres */
+
+	public function mortgage( $id, $titre_id, $lever ) {
+		$owners = $this->owners();
+		$o      = $owners[ (int) $titre_id ] ?? null;
+		$c      = ELP_Board::get( ELP_Board::case_of_titre( $titre_id ) );
+		if ( ! $o || $o['owner'] !== (int) $id ) {
+			return new WP_Error( 'elp_titre', 'Ce titre n’est pas à toi.', array( 'status' => 403 ) );
+		}
+		if ( 'service' === ( $c['kind'] ?? '' ) ) {
+			return new WP_Error( 'elp_titre', 'Les services complémentaires ne s’hypothèquent pas.', array( 'status' => 400 ) );
+		}
+		if ( ! $lever && ! $o['hypo'] ) {
+			$this->set_hypo( $titre_id, true );
+			$this->pay( 0, $id, $c['hypo'], 'hypothèque de ' . $c['nom'] );
+		} elseif ( $lever && $o['hypo'] ) {
+			$m = (int) $c['hypo'] + (int) lp_settings()['frais_dossier'];
+			if ( $this->argent( $id ) < $m ) {
+				return new WP_Error( 'elp_argent', 'Il te faut ' . $m . ' $ pour lever l’hypothèque.', array( 'status' => 400 ) );
+			}
+			$this->pay( $id, 0, $m, 'levée de l’hypothèque de ' . $c['nom'] );
+			$this->set_hypo( $titre_id, false );
+		}
+		return true;
+	}
+
+	/** Proposer un titre à un autre joueur, à un prix. */
+	public function offer( $id, $titre_id, $to, $prix ) {
+		$owners = $this->owners();
+		if ( ( $owners[ (int) $titre_id ]['owner'] ?? 0 ) !== (int) $id || ! in_array( (int) $to, $this->others( $id ), true ) ) {
+			return new WP_Error( 'elp_offre', 'Offre impossible.', array( 'status' => 400 ) );
+		}
+		++$this->s['seq'];
+		$this->s['offres'][] = array( 'id' => $this->s['seq'], 'de' => (int) $id, 'a' => (int) $to, 'titre' => (int) $titre_id, 'prix' => max( 0, (int) $prix ) );
+		$this->log( $this->name( $id ) . ' propose ' . ELP_Board::get( ELP_Board::case_of_titre( $titre_id ) )['nom'] . ' à ' . $this->name( $to ) . ' pour ' . max( 0, (int) $prix ) . ' $.' );
+		return true;
+	}
+
+	public function answer_offer( $id, $offre, $ok ) {
+		foreach ( $this->s['offres'] as $k => $o ) {
+			if ( (int) $o['id'] !== (int) $offre ) {
+				continue;
+			}
+			if ( (int) $o['a'] !== (int) $id && (int) $o['de'] !== (int) $id ) {
+				return new WP_Error( 'elp_offre', 'Offre introuvable.', array( 'status' => 404 ) );
+			}
+			array_splice( $this->s['offres'], $k, 1 );
+			$owners = $this->owners();
+			$nom    = ELP_Board::get( ELP_Board::case_of_titre( $o['titre'] ) )['nom'];
+			if ( $ok && (int) $o['a'] === (int) $id && ( $owners[ $o['titre'] ]['owner'] ?? 0 ) === (int) $o['de'] ) {
+				if ( $this->argent( $id ) < $o['prix'] ) {
+					return new WP_Error( 'elp_argent', 'Tu n’as pas assez d’argent.', array( 'status' => 400 ) );
+				}
+				$this->pay( $id, $o['de'], $o['prix'], 'achat de ' . $nom );
+				$this->give_title( $o['titre'], $id );
+			} else {
+				$this->log( 'Offre pour ' . $nom . ' ' . ( (int) $o['de'] === (int) $id ? 'retirée' : 'refusée' ) . '.' );
+			}
+			return true;
+		}
+		return new WP_Error( 'elp_offre', 'Offre introuvable.', array( 'status' => 404 ) );
+	}
+
+	/** Faillite : titres rendus à la banque, joueur éliminé. */
+	public function bankrupt( $id, $why = 'faillite' ) {
+		foreach ( $this->titles_of( $id ) as $t ) {
+			$this->give_title( $t['id'], 0 );
+		}
+		$pl         = &$this->pl( $id );
+		$pl['elim'] = true;
+		$this->s['offres'] = array_values(
+			array_filter(
+				$this->s['offres'],
+				function ( $o ) use ( $id ) {
+					return (int) $o['de'] !== (int) $id && (int) $o['a'] !== (int) $id;
+				}
+			)
+		);
+		$this->log( $this->name( $id ) . ( 'faillite' === $why ? ' fait faillite : ses titres reviennent à la banque.' : ' quitte la partie : ses titres reviennent à la banque.' ), 'faillite' );
+		$this->event( array( 'type' => 'faillite', 'j' => $id ) );
+		if ( count( $this->actifs() ) < 2 ) {
+			$this->finish_last();
+			return;
+		}
+		if ( (int) $id === $this->current() ) {
+			$this->next_turn();
+		}
+	}
+
+	/* ============================================================ Actions */
+
+	/**
+	 * Action d'un joueur.
+	 *
+	 * @return true|WP_Error
+	 */
+	public function act( $id, $op, $a ) {
+		$id = (int) $id;
+		if ( ! isset( $this->s['j'][ (string) $id ] ) ) {
+			return new WP_Error( 'elp_joueur', 'Joueur inconnu.', array( 'status' => 403 ) );
+		}
+		if ( 'demarrer' === $op ) {
+			return 'attente' === $this->s['statut'] ? $this->start() : true;
+		}
+		if ( 'jeu' !== $this->s['statut'] ) {
+			return new WP_Error( 'elp_statut', 'La partie n’a pas commencé.', array( 'status' => 409 ) );
+		}
+		if ( ! empty( $this->s['j'][ (string) $id ]['elim'] ) ) {
+			return new WP_Error( 'elp_elim', 'Tu n’es plus en jeu.', array( 'status' => 409 ) );
+		}
+		$mine = $id === $this->current();
+		$p    = $this->s['p'];
+		if ( $mine ) {
+			$this->s['actif'] = time();
+		}
+		switch ( $op ) {
+			case 'lancer':
+				if ( ! $mine || 'lancer' !== $this->s['phase'] || $p ) {
+					return new WP_Error( 'elp_tour', 'Ce n’est pas le moment de lancer les dés.', array( 'status' => 409 ) );
+				}
+				if ( $this->argent( $id ) < 0 ) {
+					return new WP_Error( 'elp_argent', 'Tu dois d’abord rembourser ta dette : hypothèque ou vends des titres, ou déclare faillite.', array( 'status' => 409 ) );
+				}
+				if ( ! empty( $this->s['j'][ (string) $id ]['qin'] ) && empty( $this->s['qok'] ) ) {
+					return new WP_Error( 'elp_quar', 'Tu es en quarantaine : réponds à une question pour sortir.', array( 'status' => 409 ) );
+				}
+				$this->s['qok'] = false;
+				$this->roll();
+				return true;
+			case 'quarantaine':
+				$pl = $this->s['j'][ (string) $id ];
+				if ( ! $mine || empty( $pl['qin'] ) || $p || 'lancer' !== $this->s['phase'] ) {
+					return new WP_Error( 'elp_quar', 'Tu n’es pas en quarantaine.', array( 'status' => 409 ) );
+				}
+				$how = (string) ( $a['how'] ?? 'question' );
+				if ( 'carte' === $how ) {
+					if ( ! ELP_Cards::consume( $id, 'sortie' ) ) {
+						return new WP_Error( 'elp_quar', 'Tu n’as pas la carte « Sortie de quarantaine ».', array( 'status' => 400 ) );
+					}
+					$this->free( $id, 'avec la carte « Sortie de quarantaine »' );
+					return true;
+				}
+				if ( 'payer' === $how ) {
+					if ( (int) $pl['qn'] < 2 ) {
+						return new WP_Error( 'elp_quar', 'Tu pourras payer après ton 2e échec.', array( 'status' => 400 ) );
+					}
+					$this->pay( $id, 0, (int) lp_settings()['quarantaine_prix'], 'sortie de quarantaine' );
+					$this->free( $id, 'en payant' );
+					return true;
+				}
+				$this->ask( $id, array( 'k' => 'quarantaine' ) );
+				return true;
+			case 'acheter':
+				return $this->buy( $id, (string) ( $a['code'] ?? '' ) );
+			case 'passer':
+				return $this->pass( $id );
+			case 'encherir':
+				return $this->bid( $id, (int) ( $a['m'] ?? 0 ) );
+			case 'je_reponds':
+				if ( ! $p || 'proprio' !== $p['type'] || (int) $p['owner'] !== $id ) {
+					return new WP_Error( 'elp_q', 'Trop tard.', array( 'status' => 409 ) );
+				}
+				$this->s['p']['claim'] = true;
+				$this->start_rent_question();
+				return true;
+			case 'code':
+				return $this->use_code( $id, (string) ( $a['kind'] ?? '' ), (int) ( $a['aide'] ?? 0 ) );
+			case 'choisir':
+				return $this->choose( $id, (array) ( $a['lettres'] ?? array() ) );
+			case 'repondu':
+				return $this->answered( $id );
+			case 'vote':
+				return $this->vote( $id, ! empty( $a['juste'] ) );
+			case 'choix':
+				$c = $this->s['p'];
+				if ( $c && 'choix' === $c['type'] && 'battle' === ( $c['e']['k'] ?? '' ) && (int) $c['j'] === $id ) {
+					$v = (int) ( $a['v'] ?? 0 );
+					if ( ! in_array( $v, $c['options'], true ) ) {
+						return new WP_Error( 'elp_choix', 'Choix impossible.', array( 'status' => 400 ) );
+					}
+					$this->s['p'] = null;
+					$this->ask( $id, array( 'k' => 'duel', 'a' => $id, 'b' => $v, 'mise' => (int) $c['e']['mise'], 'battle' => true, 'carte' => 'Battle' ), array( 'duel' => array( $id, $v ) ) );
+					return true;
+				}
+				return $this->do_choice( $id, (int) ( $a['v'] ?? 0 ), (int) ( $a['v2'] ?? 0 ) );
+			case 'hypothequer':
+				return $this->mortgage( $id, (int) ( $a['titre'] ?? 0 ), false );
+			case 'lever':
+				return $this->mortgage( $id, (int) ( $a['titre'] ?? 0 ), true );
+			case 'offre':
+				return $this->offer( $id, (int) ( $a['titre'] ?? 0 ), (int) ( $a['a'] ?? 0 ), (int) ( $a['prix'] ?? 0 ) );
+			case 'offre_rep':
+				return $this->answer_offer( $id, (int) ( $a['offre'] ?? 0 ), ! empty( $a['ok'] ) );
+			case 'fin_tour':
+				if ( ! $mine || 'fin' !== $this->s['phase'] || $p ) {
+					return new WP_Error( 'elp_tour', 'Termine d’abord ce qui est en cours.', array( 'status' => 409 ) );
+				}
+				if ( $this->argent( $id ) < 0 ) {
+					return new WP_Error( 'elp_argent', 'Tu as une dette de ' . -$this->argent( $id ) . ' $ : hypothèque ou vends des titres, ou déclare faillite.', array( 'status' => 409 ) );
+				}
+				$this->next_turn();
+				return true;
+			case 'faillite':
+				if ( $this->argent( $id ) >= 0 ) {
+					return new WP_Error( 'elp_faillite', 'Tu n’as pas de dette.', array( 'status' => 400 ) );
+				}
+				$this->bankrupt( $id );
+				return true;
+		}
+		return new WP_Error( 'elp_op', 'Action inconnue.', array( 'status' => 400 ) );
+	}
+
+	private function free( $id, $how ) {
+		$pl        = &$this->pl( $id );
+		$pl['qin'] = false;
+		$this->s['qok'] = true;
+		$this->log( $this->name( $id ) . ' sort de quarantaine ' . $how . '.' );
+	}
+
+	/** Codes à activer avant la Carte Question (fenêtre du propriétaire), ou pendant (cross-docking). */
+	private function use_code( $id, $kind, $aide ) {
+		$p = &$this->s['p'];
+		if ( 'cross' === $kind ) {
+			if ( ! $p || 'question' !== $p['type'] || (int) $p['qui'] !== $id || 'repondre' !== $p['phase'] || $p['duel'] ) {
+				return new WP_Error( 'elp_code', 'Pas de question à remplacer.', array( 'status' => 409 ) );
+			}
+			if ( ! ELP_Cards::consume( $id, 'cross' ) ) {
+				return new WP_Error( 'elp_code', 'Tu n’as pas cette carte.', array( 'status' => 400 ) );
+			}
+			$this->cancel_tirage( $p['tid'] );
+			$this->log( $this->name( $id ) . ' utilise « Cross-docking » : autre question.' );
+			$ctx = $p['ctx'];
+			$this->ask( $id, $ctx, array( 'aide' => $p['aide'] ) );
+			return true;
+		}
+		if ( ! $p || 'proprio' !== $p['type'] || (int) $p['j'] !== $id || ! empty( $p['claim'] ) ) {
+			return new WP_Error( 'elp_code', 'Ce code s’active juste avant une Carte Question chez un concurrent.', array( 'status' => 409 ) );
+		}
+		if ( ! in_array( $kind, array( 'promo', 'heures', 'hotline' ), true ) || ! ELP_Cards::find( $id, $kind ) ) {
+			return new WP_Error( 'elp_code', 'Tu n’as pas cette carte.', array( 'status' => 400 ) );
+		}
+		if ( 'hotline' === $kind && ! in_array( $aide, $this->others( $id ), true ) ) {
+			return new WP_Error( 'elp_code', 'Choisis le joueur qui t’aide.', array( 'status' => 400 ) );
+		}
+		$p['codes'][ $kind ] = 'hotline' === $kind ? $aide : 1; // La carte n'est retirée qu'au départ de la question.
+		$p['fin']            = max( (int) $p['fin'], time() + 3 );
+		$this->log( $this->name( $id ) . ' active un code.' );
+		return true;
+	}
+
+	/** Fin de la fenêtre du propriétaire : la Carte Question part. */
+	private function start_rent_question() {
+		$p     = $this->s['p'];
+		$c     = ELP_Board::get( $p['case'] );
+		$claim = ! empty( $p['claim'] );
+		$qui   = $claim ? (int) $p['owner'] : (int) $p['j'];
+		$codes = $claim ? array() : (array) $p['codes'];
+		if ( $claim ) {
+			$this->log( $this->name( $p['owner'] ) . ' répond à la place de ' . $this->name( $p['j'] ) . '.' );
+		}
+		foreach ( array_keys( $codes ) as $kind ) {
+			if ( ! ELP_Cards::consume( (int) $p['j'], $kind ) ) {
+				unset( $codes[ $kind ] );
+			}
+		}
+		$this->ask(
+			$qui,
+			array(
+				'k'        => 'loyer',
+				'visiteur' => (int) $p['j'],
+				'owner'    => (int) $p['owner'],
+				'frais'    => (int) $p['frais'],
+				'nom'      => $c['nom'],
+				'promo'    => ! empty( $codes['promo'] ),
+			),
+			array(
+				'heures' => ! empty( $codes['heures'] ),
+				'aide'   => (int) ( $codes['hotline'] ?? 0 ),
+			)
+		);
+	}
+
+	/* ============================================================ Horloge */
+
+	/**
+	 * Échéances : fin des fenêtres, des chronos, des votes, des enchères, joueur inactif.
+	 *
+	 * @return bool l'état a changé.
+	 */
+	public function tick() {
+		if ( 'jeu' !== $this->s['statut'] ) {
+			return false;
+		}
+		$now = time();
+		$p   = $this->s['p'];
+		if ( $p && $now >= (int) $p['fin'] ) {
+			switch ( $p['type'] ) {
+				case 'proprio':
+					$this->start_rent_question();
+					return true;
+				case 'enchere':
+					$this->close_auction();
+					return true;
+				case 'achat':
+					$this->pass( (int) $p['j'] );
+					return true;
+				case 'choix':
+					$v  = $p['options'][ array_rand( $p['options'] ) ];
+					$v2 = $p['mine'] ? $p['mine'][ array_rand( $p['mine'] ) ] : 0;
+					$this->log( 'Temps écoulé : choix au hasard.' );
+					if ( 'battle' === ( $p['e']['k'] ?? '' ) ) {
+						$this->act( (int) $p['j'], 'choix', array( 'v' => $v ) );
+					} else {
+						$this->do_choice( (int) $p['j'], $v, $v2 );
+					}
+					return true;
+				case 'question':
+					if ( 'repondre' === $p['phase'] ) {
+						if ( $p['qcm'] ) {
+							$this->log( 'Temps écoulé.' );
+							$this->verdict( false, 0 );
+						} elseif ( $now >= (int) $p['fin'] + 15 ) {
+							$this->to_vote();
+						} else {
+							return false;
+						}
+					} else {
+						$this->close_vote();
+					}
+					return true;
+			}
+		}
+		// Joueur inactif : son tour passe.
+		if ( ! $p && $now - (int) $this->s['actif'] >= self::INACTIF_S ) {
+			$this->log( $this->name( $this->current() ) . ' ne joue plus depuis 2 minutes : son tour passe.' );
+			$this->next_turn();
+			return true;
+		}
+		return false;
+	}
+
+	/* ========================================================= État public */
+
+	/**
+	 * État envoyé aux téléphones et au beamer. $me = id du joueur (0 : beamer).
+	 */
+	public function view( $me = 0, $full = false ) {
+		$owners = $this->owners();
+		$props  = array();
+		foreach ( $owners as $tid => $o ) {
+			$i = ELP_Board::case_of_titre( $tid );
+			if ( $i >= 0 ) {
+				$props[ $i ] = array( 'o' => $o['owner'], 'h' => $o['hypo'] );
+			}
+		}
+		$cols    = lp_couleurs();
+		$players = array();
+		foreach ( $this->lp as $id => $j ) {
+			$st        = $this->s['j'][ (string) $id ] ?? array();
+			$players[] = array(
+				'id'      => $id,
+				'prenom'  => $j['prenom'],
+				'couleur' => $cols[ $j['couleur'] ]['hex'] ?? '#8A8F98',
+				'pos'     => (int) ( $st['pos'] ?? 0 ),
+				'argent'  => (int) ( $st['argent'] ?? 0 ),
+				'fortune' => $this->fortune( $id ),
+				'elim'    => ! empty( $st['elim'] ),
+				'qin'     => ! empty( $st['qin'] ),
+				'qn'      => (int) ( $st['qn'] ?? 0 ),
+				'skip'    => (int) ( $st['skip'] ?? 0 ),
+				'titres'  => count( array_filter( $owners, function ( $o ) use ( $id ) { return $o['owner'] === (int) $id; } ) ),
+				'enligne' => $j['vu'] && strtotime( $j['vu'] . ' UTC' ) > time() - 30,
+			);
+		}
+		$out = array(
+			'statut'  => $this->s['statut'],
+			'tour'    => $this->current(),
+			'phase'   => $this->s['phase'],
+			'qok'     => ! empty( $this->s['qok'] ),
+			'des'     => $this->s['des'],
+			'joueurs' => $players,
+			'props'   => (object) $props,
+			'effets'  => $this->s['effets'],
+			'log'     => array_slice( $this->s['log'], 0, $me ? 8 : 14 ),
+			'dernier' => $this->s['dernier'],
+			'p'       => $this->public_pending( $me ),
+			'actif'   => (int) $this->s['actif'],
+			'now'     => time(),
+			'offres'  => array_values( $this->s['offres'] ),
+		);
+		if ( $full ) {
+			$out['cases'] = ELP_Board::cases();
+		}
+		if ( $me ) {
+			$out['moi'] = array(
+				'id'     => (int) $me,
+				'titres' => $this->titles_of( $me ),
+				'cartes' => ELP_Cards::hand( $me ),
+			);
+		}
+		return $out;
+	}
+
+	private function public_pending( $me ) {
+		$p = $this->s['p'];
+		if ( ! $p ) {
+			return null;
+		}
+		if ( 'question' !== $p['type'] ) {
+			if ( 'choix' === $p['type'] && 'titre' === $p['kind'] ) {
+				$p['options_noms'] = array();
+				foreach ( array_merge( $p['options'], $p['mine'] ) as $tid ) {
+					$c = ELP_Board::get( ELP_Board::case_of_titre( $tid ) );
+					$o = $this->owners()[ $tid ]['owner'] ?? 0;
+					$p['options_noms'][ $tid ] = $c['nom'] . ( $o && $o !== (int) $me ? ' (' . $this->name( $o ) . ')' : '' );
+				}
+			}
+			return $p;
+		}
+		$q    = $p['q'];
+		$show = 'vote' === $p['phase'] && in_array( (int) $me, (array) ( $p['votants'] ?? array() ), true ) && (int) $me !== (int) $p['qui'];
+		$show = $show || ( 'vote' === $p['phase'] && array( (int) $p['qui'] ) === (array) ( $p['votants'] ?? array() ) && (int) $me === (int) $p['qui'] );
+		$pub  = array(
+			'texte'   => $q['texte'] ?? '',
+			'contenu' => $q['contenu'] ?? '',
+			'image'   => $q['image'] ?? '',
+			'type'    => $q['type'] ?? '',
+			'repere'  => $q['repere'] ?? '',
+			'theme'   => $q['theme'] ?? '',
+			'choix'   => $p['qcm'] ? $q['choix'] : array(),
+			'nb_bonnes' => max( 1, count( $p['bonnes'] ) ),
+		);
+		if ( $show ) {
+			$pub['reponse']     = $q['reponse'] ?? array();
+			$pub['explication'] = $q['explication'] ?? '';
+		}
+		unset( $p['q'], $p['bonnes'] );
+		$p['q']      = $pub;
+		$p['voted']  = isset( $p['votes'][ (string) $me ] );
+		$p['nvotes'] = count( (array) $p['votes'] );
+		unset( $p['votes'] );
+		$reps = array();
+		foreach ( (array) $p['reps'] as $k => $r ) {
+			$reps[ $k ] = true;
+		}
+		$p['reps'] = $reps;
+		return $p;
+	}
+
+	/** Classement : fortune décroissante (argent + titres au prix d'achat). */
+	public function ranking() {
+		$r = array();
+		foreach ( $this->lp as $id => $j ) {
+			$r[] = array(
+				'id'      => $id,
+				'prenom'  => $j['prenom'],
+				'couleur' => lp_couleurs()[ $j['couleur'] ]['hex'] ?? '#8A8F98',
+				'argent'  => $this->argent( $id ),
+				'titres'  => array_sum( wp_list_pluck( $this->titles_of( $id ), 'prix' ) ),
+				'fortune' => $this->fortune( $id ),
+				'elim'    => ! empty( $this->s['j'][ (string) $id ]['elim'] ),
+			);
+		}
+		usort(
+			$r,
+			function ( $a, $b ) {
+				return array( $a['elim'], -$a['fortune'] ) <=> array( $b['elim'], -$b['fortune'] );
+			}
+		);
+		return $r;
+	}
+
+	/* ============================================================ Chargement */
+
+	/**
+	 * Charge le plateau sous verrou, exécute $fn( $engine ), enregistre si demandé.
+	 *
+	 * @return mixed|WP_Error résultat de $fn.
+	 */
+	public static function with( $p, $fn ) {
+		if ( ! ELP_DB::lock( $p['id'] ) ) {
+			return new WP_Error( 'elp_occupe', 'Le plateau est occupé : réessaie.', array( 'status' => 503 ) );
+		}
+		try {
+			$s = ELP_DB::load( $p['id'] );
+			if ( null === $s ) {
+				return new WP_Error( 'elp_virtuel', 'Ce plateau n’est pas un plateau e-logiPOLY.', array( 'status' => 404 ) );
+			}
+			$e   = new self( $p, $s );
+			$res = $fn( $e );
+			if ( ! is_wp_error( $res ) ) {
+				ELP_DB::save( $p['id'], $e->s );
+			}
+			return $res;
+		} finally {
+			ELP_DB::unlock( $p['id'] );
+		}
+	}
+}

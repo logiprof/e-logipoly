@@ -1,0 +1,72 @@
+<?php
+/**
+ * Branchement sur LogiPOLY : choix du mode à la création d'une partie, badge, vue beamer, QR codes.
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class ELP_Hooks {
+
+	public static function init() {
+		add_action( 'logipoly_partie_form', array( __CLASS__, 'form' ) );
+		add_action( 'logipoly_partie_saved', array( __CLASS__, 'saved' ), 10, 2 );
+		add_action( 'logipoly_partie_deleted', array( __CLASS__, 'deleted' ) );
+		add_action( 'logipoly_partie_actions', array( __CLASS__, 'actions' ), 10, 2 );
+		add_filter( 'logipoly_partie_badge', array( __CLASS__, 'badge' ), 10, 2 );
+		add_filter( 'logipoly_partie_row_actions', array( __CLASS__, 'row_actions' ), 10, 3 );
+		add_filter( 'logipoly_app_redirect', array( __CLASS__, 'redirect' ), 10, 2 );
+	}
+
+	/** « Nouvelle partie » : plateau physique ou e-logiPOLY. */
+	public static function form( $g ) {
+		if ( $g ) {
+			$virtual = ELP_DB::groupe_virtual( $g['groupe'] );
+			echo '<p><strong>Plateau</strong><br>' . ( $virtual ? '<span class="lp-pill lp-ok">e-logiPOLY</span> Plateau virtuel : dés, pions et argent dans l’appli. Les plateaux ajoutés sont aussi virtuels.' : 'Plateau physique (cartes sur le téléphone).' ) . '</p>';
+			return;
+		}
+		echo '<fieldset class="lp-radio"><legend><strong>Plateau</strong></legend>';
+		echo '<label><input type="radio" name="elp_mode" value="physique" checked> <strong>Plateau physique</strong> : plateau, pions, dés et billets sur la table ; les cartes sur le téléphone.</label><br>';
+		echo '<label><input type="radio" name="elp_mode" value="virtuel"> <strong>e-logiPOLY</strong> : tout dans l’appli (plateau, dés, pions, argent), et une vue beamer pour la classe. Pas de banquier : la banque est automatique.</label>';
+		echo '</fieldset>';
+	}
+
+	public static function saved( $groupe, $new ) {
+		global $wpdb;
+		$virtual = $new ? ( 'virtuel' === sanitize_key( wp_unslash( $_POST['elp_mode'] ?? '' ) ) ) : ELP_DB::groupe_virtual( $groupe ); // phpcs:ignore
+		if ( ! $virtual ) {
+			return;
+		}
+		foreach ( (array) $wpdb->get_col( $wpdb->prepare( 'SELECT id FROM ' . LP_DB::t( 'parties' ) . ' WHERE groupe = %s', $groupe ) ) as $pid ) { // phpcs:ignore
+			ELP_DB::add( (int) $pid, $groupe );
+		}
+	}
+
+	public static function deleted( $groupe ) {
+		ELP_DB::remove_groupe( $groupe );
+	}
+
+	public static function actions( $groupe, $active ) {
+		if ( ELP_DB::groupe_virtual( $groupe ) ) {
+			echo ' <a class="button button-primary" target="_blank" rel="noopener" href="' . esc_url( ELP_Front::beamer_url( $groupe ) ) . '">Vue beamer e-logiPOLY</a>';
+		}
+	}
+
+	public static function badge( $html, $groupe ) {
+		return ELP_DB::groupe_virtual( $groupe ) ? $html . ' <span class="lp-pill lp-ok">e-logiPOLY</span>' : $html;
+	}
+
+	public static function row_actions( $html, $groupe, $active ) {
+		if ( $active && ELP_DB::groupe_virtual( $groupe ) ) {
+			$html .= '<a class="button" target="_blank" rel="noopener" href="' . esc_url( ELP_Front::beamer_url( $groupe ) ) . '">Beamer</a> ';
+		}
+		return $html;
+	}
+
+	/** QR code ou code tapé dans /logipoly/ : un plateau virtuel ouvre e-logiPOLY. */
+	public static function redirect( $url, $code ) {
+		$p = LP_DB::partie_by_code( $code );
+		return ( $p && ELP_DB::is_virtual( $p['id'] ) ) ? ELP_Front::url( $code ) : $url;
+	}
+}

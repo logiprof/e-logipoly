@@ -1,0 +1,28 @@
+=== e-logiPOLY ===
+Contributors: logiprof
+Requires at least: 6.5
+Tested up to: 6.9
+Requires PHP: 8.1
+Requires Plugins: logipoly
+Stable tag: 1.0.0
+License: GPLv2 or later
+
+La version entièrement virtuelle de logiPOLY : plateau, dés, pions et argent sur le téléphone, et une vue beamer pour la classe.
+
+== Description ==
+
+e-logiPOLY s'appuie entièrement sur LogiPOLY (1.8.0 ou plus récent) : mêmes parties, mêmes codes et fiches A4, mêmes cartes Question (LogiBanque), cartes Chance, titres de propriété et PDF des questions. L'enseignant choisit « e-logiPOLY » à la création d'une partie, dans l'espace enseignant de LogiPOLY.
+
+* Chaque élève joue sur son téléphone : dés, pion, argent, titres, cartes.
+* Banque automatique : achats, enchères de 30 s, frais (groupe complet ×2, barème des services), taxes, hypothèques, cessions, faillite.
+* Carte Question chez un concurrent ; le propriétaire peut répondre à la place du visiteur pendant 5 s. Réponses libres : les autres joueurs votent.
+* Les 61 cartes Chance s'appliquent toutes seules ; les cartes à garder servent au bon moment.
+* Battle en duel sur les téléphones.
+* Tour passé après 2 minutes sans jouer.
+* Vue beamer (/e-logipoly/beamer/) : tous les plateaux en miniature avec le classement, zoom sur un plateau avec la question en cours (sans la réponse), retirer un joueur, passer un tour, terminer la partie.
+* Fin de partie : classement par fortune (argent + titres au prix d'achat) et PDF des questions.
+
+== Changelog ==
+
+= 1.0.0 =
+* Première version.

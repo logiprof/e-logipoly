@@ -1,0 +1,155 @@
+/* e-logiPOLY · vue beamer de l'enseignant : mosaïque de tous les plateaux, zoom sur un plateau. */
+(function () {
+  'use strict';
+  var C = window.ELP_CFG || {}, B = window.ELPBoard, esc = B.esc;
+  var root = document.getElementById('elp');
+  var D = null, cases = null, view = 'mosaic', offset = 0, sig = '';
+  var boards = {}, boardSigs = {};
+
+  function api(path, body) {
+    body = body || {}; body.groupe = C.groupe;
+    return fetch(C.rest + '/' + path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': C.nonce }, body: JSON.stringify(body) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) { var e = new Error(j.message || 'Erreur'); e.status = r.status; throw e; } return j; }); });
+  }
+  function now() { return Date.now() / 1000 + offset; }
+  function plateau(id) { return (D.plateaux || []).filter(function (p) { return p.id === id; })[0]; }
+  function P(pl, id) { return (pl.joueurs || []).filter(function (j) { return j.id === id; })[0] || { prenom: '?', couleur: '#8A8F98' }; }
+
+  function poll() {
+    api('beamer', { full: cases ? 0 : 1 }).then(function (d) {
+      if (d.cases) cases = d.cases;
+      offset = d.now - Date.now() / 1000;
+      D = d;
+      var s = JSON.stringify(d.plateaux.map(function (p) { var c = Object.assign({}, p); delete c.now; delete c.actif; return c; })) + view;
+      if (s !== sig) { sig = s; render(); }
+      setTimeout(poll, 2000);
+    }).catch(function (e) {
+      root.innerHTML = '<div class="bbar"><h1>e-logiPOLY</h1></div><p style="padding:20px">' + esc(e.message) + ' — rechargez la page.</p>';
+      setTimeout(poll, 5000);
+    });
+  }
+
+  function evText(pl) {
+    var ev = pl.dernier;
+    if (!ev) return pl.statut === 'attente' ? 'En attente des joueurs' : '';
+    var n = function (id) { return esc(P(pl, id).prenom); };
+    switch (ev.type) {
+      case 'des': return n(ev.j) + ' fait ' + (ev.des[0] + ev.des[1]);
+      case 'chance': return n(ev.j) + ' : « ' + esc(ev.titre) + ' »';
+      case 'verdict': return n(ev.j) + (ev.juste ? ' répond juste' : ' se trompe');
+      case 'achat': return n(ev.j) + ' achète ' + esc((cases[ev.case] || {}).nom || '');
+      case 'faillite': return n(ev.j) + ' fait faillite';
+      case 'tour': return 'Au tour de ' + n(ev.j);
+      case 'debut': return 'La partie commence !';
+      case 'fin': return 'Partie terminée';
+    }
+    return '';
+  }
+
+  function ranking(pl, big) {
+    var js = pl.classement || [];
+    return js.map(function (r, k) {
+      var j = P(pl, r.id); if (r.couleur) j = { couleur: r.couleur };
+      return '<div class="brow' + (r.id === pl.tour && pl.statut === 'jeu' ? ' cur' : '') + (r.elim ? ' out' : '') + '"><span class="dot" style="background:' + j.couleur + '"></span><span class="nm">' + (pl.fin ? (k + 1) + '. ' : '') + esc(r.prenom) + '</span>' +
+        '<span class="money">' + (big ? r.argent + ' $' : r.fortune + ' $') + '</span>' + (big ? '<span class="muted" style="width:150px;text-align:right">fortune ' + r.fortune + ' $</span>' : '') + '</div>';
+    }).join('') || '<p class="muted">Aucun joueur pour l’instant.</p>';
+  }
+
+  function boardFor(pl, mode) {
+    var key = pl.id + mode, bsig = JSON.stringify(pl.props);
+    var el = boards[key];
+    if (!el || boardSigs[key] !== bsig) {
+      var tmp = document.createElement('div');
+      tmp.innerHTML = B.render(cases || [], pl, { mode: mode, services: C.services });
+      el = tmp.firstChild; boards[key] = el; boardSigs[key] = bsig;
+    }
+    B.placePawns(el, pl, 0);
+    var c = el.querySelector('.elp-center');
+    c.innerHTML = '<img class="logo" src="' + esc(C.logo) + '" alt="logiPOLY">' + B.dice(pl.des) + '<div class="ev">' + evText(pl) + '</div>';
+    return el;
+  }
+
+  function render() {
+    if (!D) return;
+    var zoom = view.indexOf('zoom:') === 0 ? plateau(+view.slice(5)) : null;
+    var h = '<div class="bbar"><img src="' + esc(C.logo_sombre) + '" alt="logiPOLY"><h1>' + esc(D.nom || '') + (zoom ? ' · plateau ' + zoom.partie.plateau : '') + '</h1>';
+    if (zoom) {
+      h += '<button class="btn sm" data-view="mosaic">Tous les plateaux</button>';
+      if (zoom.statut === 'attente' && (zoom.joueurs || []).length >= 2) h += '<button class="btn y sm" data-op="demarrer" data-p="' + zoom.id + '">Démarrer ce plateau</button>';
+      if (zoom.statut === 'jeu') h += '<button class="btn sm" data-op="passer" data-p="' + zoom.id + '">Passer le tour</button>';
+      if ((zoom.joueurs || []).some(function (j) { return !j.elim; })) h += '<select id="retirer" aria-label="Retirer un joueur" style="width:auto;min-height:40px"><option value="">Retirer un joueur…</option>' + zoom.joueurs.filter(function (j) { return !j.elim; }).map(function (j) { return '<option value="' + j.id + '">' + esc(j.prenom) + '</option>'; }).join('') + '</select>';
+    }
+    if (D.plateaux.some(function (p) { return !p.fin; })) h += '<button class="btn sm ko" data-end="1">Terminer la partie</button>';
+    h += '<a class="btn sm" href="' + esc(C.retour) + '">Résultats</a></div>';
+    if (zoom) h += zoomView(zoom); else h += mosaic();
+    root.innerHTML = h;
+    root.querySelectorAll('[data-board]').forEach(function (ph) {
+      var pl = plateau(+ph.getAttribute('data-board'));
+      if (pl && !pl.fin) ph.appendChild(boardFor(pl, ph.getAttribute('data-mode')));
+    });
+    tickTimers();
+  }
+
+  function mosaic() {
+    return '<div class="mosaic">' + D.plateaux.map(function (pl) {
+      if (pl.fin) { var w = (pl.classement || [])[0]; return '<div class="tile"><div><h2>Plateau ' + pl.partie.plateau + '</h2><p class="muted">Partie terminée</p>' + (w ? '<p style="font-family:var(--disp);font-weight:800;font-size:26px;color:var(--jaune);margin:8px 0 0">' + esc(w.prenom) + ' gagne !</p><p class="muted">Fortune : ' + w.fortune + ' $</p>' : '') + '</div><div class="side"><h2>Classement final</h2>' + ranking(pl) + '</div></div>'; }
+      var cur = pl.statut === 'jeu' ? P(pl, pl.tour) : null;
+      return '<div class="tile" data-view="zoom:' + pl.id + '"><div data-board="' + pl.id + '" data-mode="mini"></div><div class="side"><h2>Plateau ' + pl.partie.plateau + ' <button class="btn sm y" data-view="zoom:' + pl.id + '" style="float:right">Agrandir</button></h2><p style="margin:0"><span class="code">' + esc(pl.partie.code) + '</span> ' +
+        (pl.statut === 'attente' ? '<span class="muted">en attente · ' + (pl.joueurs || []).length + ' joueur(s)</span>' : '') + '</p>' +
+        (cur ? '<p style="margin:0"><span class="dot" style="background:' + cur.couleur + '"></span> Au tour de <b>' + esc(cur.prenom) + '</b></p>' : '') + ranking(pl) + '<p class="muted" style="margin:0">' + evText(pl) + '</p></div></div>';
+    }).join('') + '</div>';
+  }
+
+  function zoomView(pl) {
+    if (pl.fin) return '<div class="zoom"><div class="zpanel"><div class="box"><h3>Classement final</h3>' + ranking(pl, true) + '</div></div></div>';
+    var h = '<div class="zoom"><div class="bw" data-board="' + pl.id + '" data-mode="beamer"></div><div class="zpanel">';
+    var p = pl.p, ev = pl.dernier, n = function (id) { return esc(P(pl, id).prenom); };
+    if (pl.statut === 'attente') {
+      h += '<div class="box"><h3>Rejoindre ce plateau</h3><p style="font-size:20px;margin:0">Code <span class="code" style="font-size:28px;font-family:var(--disp);font-weight:800;background:var(--jaune);color:var(--ink);padding:2px 12px;border-radius:8px">' + esc(pl.partie.code) + '</span></p><p class="muted">Scannez le QR code de la fiche, ou ouvrez ' + esc(C.app) + '</p></div>';
+    }
+    if (p && p.type === 'question') {
+      var q = p.q, who = p.duel && p.duel.length ? 'Duel : ' + p.duel.map(n).join(' contre ') : n(p.qui) + ' répond';
+      h += '<div class="bq"><p style="margin:0 0 6px;display:flex;justify-content:space-between;font-weight:700"><span>' + who + (p.phase === 'vote' ? ' · vote des joueurs' : '') + '</span><span class="timer" data-until="' + p.fin + '"></span></p>' +
+        (q.repere ? '<p class="muted" style="margin:0 0 6px;color:#CDEAEC">' + esc(q.repere) + (q.theme ? ' · ' + esc(q.theme) : '') + '</p>' : '') +
+        '<p class="qtext">' + esc(q.texte) + '</p>' + (q.image ? '<img class="qimg" src="' + esc(q.image) + '" alt="" style="max-height:220px">' : '') +
+        '<div class="choices">' + (q.choix || []).map(function (c) { return '<div class="choice"><b>' + esc(c.lettre) + '</b>' + esc(c.texte) + '</div>'; }).join('') + '</div></div>';
+    } else if (ev && ev.type === 'verdict' && now() - ev.t < 25) {
+      h += '<div class="bq"><p style="margin:0 0 6px;font-weight:700">' + n(ev.j) + (ev.juste ? ' : juste !' : ' : faux') + (ev.votes ? ' (' + esc(ev.votes) + ')' : '') + '</p><p class="qtext">' + esc(ev.texte) + '</p>' +
+        '<div class="answer" style="color:var(--ink)"><b>Réponse attendue</b>' + (ev.reponse || []).map(esc).join('<br>') + '</div>' + (ev.explication ? '<p>' + esc(ev.explication) + '</p>' : '') + '</div>';
+    } else if (ev && ev.type === 'chance' && now() - ev.t < 25) {
+      h += '<div class="bchance"><p style="margin:0;font-weight:700;letter-spacing:.1em;font-size:13px">CARTE CHANCE · ' + n(ev.j) + '</p><h2 style="color:#fff;font-size:26px;margin:6px 0">' + esc(ev.titre) + '</h2><p style="font-size:18px;margin:0">' + esc(ev.texte) + '</p></div>';
+    } else if (p && p.type === 'enchere') {
+      h += '<div class="box"><h3>Enchères · <span class="timer" data-until="' + p.fin + '"></span> s</h3><p style="font-size:22px;margin:0">' + esc((cases[p.case] || {}).nom) + ' : ' + (p.best ? n(p.best) + ' propose <b class="money">' + p.m + ' $</b>' : 'pas encore d’offre') + '</p></div>';
+    }
+    h += '<div class="box"><h3>Joueurs</h3>' + ranking(pl, true) + '</div>';
+    h += '<div class="box"><h3>Journal</h3><ul class="blog">' + (pl.log || []).slice(0, 10).map(function (l) { return '<li>' + esc(l[1]) + '</li>'; }).join('') + '</ul></div>';
+    return h + '</div></div>';
+  }
+
+  function tickTimers() {
+    document.querySelectorAll('[data-until]').forEach(function (el) { el.textContent = Math.max(0, Math.ceil(+el.getAttribute('data-until') - now())); });
+  }
+  setInterval(tickTimers, 500);
+
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest('[data-view],[data-op],[data-end]');
+    if (!t) return;
+    if (t.dataset.view) { view = t.dataset.view; sig = ''; render(); return; }
+    if (t.dataset.op) { api('beamer_act', { op: t.dataset.op, plateau: +t.dataset.p }).then(function () { sig = ''; }).catch(function (er) { alert(er.message); }); return; }
+    if (t.dataset.end) {
+      if (!confirm('Terminer la partie sur tous les plateaux ? Le classement final s’affiche et chaque plateau reçoit son PDF des questions.')) return;
+      if (!confirm('Vraiment terminer ? Cette action ne peut pas être annulée.')) return;
+      api('beamer_act', { op: 'terminer', confirmation: 'TERMINER' }).then(function () { sig = ''; }).catch(function (er) { alert(er.message); });
+    }
+  });
+  document.addEventListener('change', function (e) {
+    if (e.target.id === 'retirer' && e.target.value) {
+      var zoom = plateau(+view.slice(5)), j = P(zoom, +e.target.value);
+      if (confirm('Retirer ' + j.prenom + ' de la partie ? Ses titres reviennent à la banque.')) api('beamer_act', { op: 'retirer', plateau: zoom.id, joueur: j.id }).then(function () { sig = ''; }).catch(function (er) { alert(er.message); });
+      e.target.value = '';
+    }
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && view !== 'mosaic') { view = 'mosaic'; sig = ''; render(); } });
+
+  poll();
+})();
