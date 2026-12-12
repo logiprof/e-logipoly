@@ -97,6 +97,7 @@ class ELP_Front {
 <div id="elp" aria-live="polite"></div>
 <script>window.ELP_CFG = <?php echo wp_json_encode( $cfg ); ?>;</script>
 <script src="<?php echo esc_url( ELP_URL . 'assets/elp-board.js?v=' . $v ); ?>"></script>
+<script src="<?php echo esc_url( ELP_URL . 'assets/elp-rules.js?v=' . $v ); ?>"></script>
 <script src="<?php echo esc_url( ELP_URL . 'assets/elp-' . $view . '.js?v=' . $v ); ?>"></script>
 </body>
 </html>

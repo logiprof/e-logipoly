@@ -4,7 +4,23 @@
   var C = window.ELP_CFG || {}, B = window.ELPBoard, esc = B.esc;
   var root = document.getElementById('elp');
   var D = null, cases = null, view = 'mosaic', offset = 0, sig = '';
-  var boards = {}, boardSigs = {};
+  var boards = {}, boardSigs = {}, RU = window.ELPRules;
+
+  /** Présentation des règles en 6 étapes, qui défile toute seule (avant le début). */
+  function introBox() {
+    var L = RU.INTRO, i = Math.floor(Date.now() / 12000) % L.length, st = L[i];
+    var body = st.lines ? '<ul>' + st.lines.map(function (l) { return '<li><b>' + esc(l[0]) + '</b> : ' + esc(l[1]) + '</li>'; }).join('') + '</ul>'
+      : st.keys.map(function (k) { return '<p>' + (st.keys.length > 1 ? '<b>' + esc(RU.R[k][0]) + '.</b> ' : '') + esc(RU.R[k][1]) + '</p>'; }).join('');
+    return '<div class="brules"><h3>Les règles · ' + (i + 1) + ' / ' + L.length + '</h3><h2>' + esc(st.titre) + '</h2>' + body +
+      '<div class="dots" aria-hidden="true">' + L.map(function (x, k) { return '<i' + (k === i ? ' class="on"' : '') + '></i>'; }).join('') + '</div></div>';
+  }
+  /** Règle en lien avec ce qui se passe sur ce plateau. */
+  function ruleNow(pl) {
+    var keys = RU.forState(pl, 0, cases).filter(function (k) { return k !== 'inactif'; }).slice(0, 2);
+    return keys.length ? '<div class="brule">' + keys.map(function (k) { return '<p><b>' + esc(RU.R[k][0]) + '.</b> ' + esc(RU.R[k][1]) + '</p>'; }).join('') + '</div>' : '';
+  }
+  // Tant qu'un plateau attend ses joueurs, la présentation des règles défile.
+  setInterval(function () { if (D && D.plateaux.some(function (p) { return p.statut === 'attente' && !p.fin; })) { sig = ''; render(); } }, 12000);
 
   function api(path, body) {
     body = body || {}; body.groupe = C.groupe;
@@ -91,7 +107,8 @@
   }
 
   function mosaic() {
-    return '<div class="mosaic">' + D.plateaux.map(function (pl) {
+    var waiting = D.plateaux.some(function (p) { return p.statut === 'attente' && !p.fin; });
+    return '<div class="mosaic">' + (waiting ? introBox() : '') + D.plateaux.map(function (pl) {
       if (pl.fin) { var w = (pl.classement || [])[0]; return '<div class="tile"><div><h2>Plateau ' + pl.partie.plateau + '</h2><p class="muted">Partie terminée</p>' + (w ? '<p style="font-family:var(--disp);font-weight:800;font-size:26px;color:var(--jaune);margin:8px 0 0">' + esc(w.prenom) + ' gagne !</p><p class="muted">Fortune : ' + w.fortune + ' $</p>' : '') + '</div><div class="side"><h2>Classement final</h2>' + ranking(pl) + '</div></div>'; }
       var cur = pl.statut === 'jeu' ? P(pl, pl.tour) : null;
       return '<div class="tile" data-view="zoom:' + pl.id + '"><div data-board="' + pl.id + '" data-mode="mini"></div><div class="side"><h2>Plateau ' + pl.partie.plateau + ' <button class="btn sm y" data-view="zoom:' + pl.id + '" style="float:right">Agrandir</button></h2><p style="margin:0"><span class="code">' + esc(pl.partie.code) + '</span> ' +
@@ -105,6 +122,7 @@
     var h = '<div class="zoom"><div class="bw" data-board="' + pl.id + '" data-mode="beamer"></div><div class="zpanel">';
     var p = pl.p, ev = pl.dernier, n = function (id) { return esc(P(pl, id).prenom); };
     if (pl.statut === 'attente') {
+      h += introBox();
       h += '<div class="box"><h3>Rejoindre ce plateau</h3><p style="font-size:20px;margin:0">Code <span class="code" style="font-size:28px;font-family:var(--disp);font-weight:800;background:var(--jaune);color:var(--ink);padding:2px 12px;border-radius:8px">' + esc(pl.partie.code) + '</span></p><p class="muted">Scannez le QR code de la fiche, ou ouvrez ' + esc(C.app) + '</p></div>';
     }
     if (p && p.type === 'question') {
@@ -121,6 +139,7 @@
     } else if (p && p.type === 'enchere') {
       h += '<div class="box"><h3>Enchères · <span class="timer" data-until="' + p.fin + '"></span> s</h3><p style="font-size:22px;margin:0">' + esc((cases[p.case] || {}).nom) + ' : ' + (p.best ? n(p.best) + ' propose <b class="money">' + p.m + ' $</b>' : 'pas encore d’offre') + '</p></div>';
     }
+    if (pl.statut === 'jeu') h += ruleNow(pl);
     h += '<div class="box"><h3>Joueurs</h3>' + ranking(pl, true) + '</div>';
     h += '<div class="box"><h3>Journal</h3><ul class="blog">' + (pl.log || []).slice(0, 10).map(function (l) { return '<li>' + esc(l[1]) + '</li>'; }).join('') + '</ul></div>';
     return h + '</div></div>';

@@ -10,6 +10,29 @@
   var offset = 0;        // horloge serveur - horloge locale
   var sig = '', boardSig = '';
   var seenEvt = -1, evtShown = null, sel = {}, pollT = null, busy = false, sheet = null;
+  var RU = window.ELPRules, ruleOpen = {};
+
+  /** Encadré « Revoir la règle » (repliable ; reste ouvert d'un rafraîchissement à l'autre). */
+  function ruleBox(keys, label) {
+    keys = (keys || []).filter(function (k) { return RU.R[k]; });
+    if (!keys.length) return '';
+    var id = keys.join(',');
+    return '<details class="rule" data-rk="' + id + '"' + (ruleOpen[id] ? ' open' : '') + '><summary>' + (label || 'Revoir la règle') + ' : ' + keys.map(function (k) { return esc(RU.R[k][0]); }).join(' · ') + '</summary>' +
+      keys.map(function (k) { return '<p><b>' + esc(RU.R[k][0]) + '.</b> ' + esc(RU.R[k][1]) + '</p>'; }).join('') + '</details>';
+  }
+  document.addEventListener('toggle', function (e) { var d = e.target; if (d.matches && d.matches('details.rule')) ruleOpen[d.getAttribute('data-rk')] = d.open; }, true);
+
+  function introKey() { return 'elp_intro_' + (S.jeton || '').slice(0, 12); }
+  function introSheet(i) {
+    var L = RU.INTRO, st = L[i], h = '<p class="muted" style="margin:0 0 4px">Les règles · étape ' + (i + 1) + ' sur ' + L.length + '</p><h2>' + esc(st.titre) + '</h2>';
+    if (st.lines) h += '<ul class="intro-list">' + st.lines.map(function (l) { return '<li><b>' + esc(l[0]) + '</b> : ' + esc(l[1]) + '</li>'; }).join('') + '</ul>';
+    else h += st.keys.map(function (k) { return '<p class="intro-p">' + (st.keys.length > 1 ? '<b>' + esc(RU.R[k][0]) + '.</b> ' : '') + esc(RU.R[k][1]) + '</p>'; }).join('');
+    h += '<div class="dots" aria-hidden="true">' + L.map(function (x, k) { return '<i' + (k === i ? ' class="on"' : '') + '></i>'; }).join('') + '</div>';
+    h += '<div class="row">' + (i > 0 ? '<button class="btn" data-intro="' + (i - 1) + '">Précédent</button>' : '<button class="btn" data-close data-introdone="1">Passer</button>') +
+      (i < L.length - 1 ? '<button class="btn y" data-intro="' + (i + 1) + '">Suivant</button>' : '<button class="btn y" data-close data-introdone="1">C’est parti !</button>') + '</div>';
+    openSheet(h, 'intro');
+    sheet.setAttribute('data-k', 'intro');
+  }
 
   try { S = JSON.parse(localStorage.getItem('elp_session') || '{}') || {}; } catch (e) { S = {}; }
   function save() { try { localStorage.setItem('elp_session', JSON.stringify(S)); } catch (e) {} }
@@ -141,6 +164,8 @@
     var bb = root.querySelector('.elp-board');
     if (bb) { B.placePawns(bb, D, me()); var cc = bb.querySelector('.elp-center'); if (cc) cc.innerHTML = centre(); }
     Object.keys(keep).forEach(function (k) { var el = root.querySelector('[data-keep="' + k + '"]'); if (el && keep[k] !== '') el.value = keep[k]; });
+    var seen = false; try { seen = !!localStorage.getItem(introKey()); } catch (er) { seen = true; }
+    if (!seen && !sheet && (D.statut === 'attente' || S.intro)) { S.intro = 0; introSheet(0); try { localStorage.setItem(introKey(), '1'); } catch (er) {} }
     modals();
     tickTimers();
   }
@@ -149,6 +174,7 @@
     var js = D.joueurs.filter(function (j) { return !j.elim; });
     return '<div class="card" style="text-align:center"><img src="' + esc(C.logo) + '" alt="logiPOLY" style="width:200px"><h2 style="margin:10px 0 4px">En attente des joueurs</h2><p class="muted">Les autres joueurs scannent le QR code de la fiche ou tapent le code <b class="money">' + esc(D.partie.code) + '</b>.</p></div>' +
       '<div class="plist" style="margin:12px 0">' + js.map(function (j) { return '<div class="prow"><span class="dot" style="background:' + j.couleur + '"></span><span class="nm">' + esc(j.prenom) + '</span><span class="muted">1 500 $</span></div>'; }).join('') + '</div>' +
+      '<button class="btn q w" data-intro="0" style="margin-bottom:10px">Les règles en 6 étapes</button>' +
       (js.length >= 2 ? '<button class="btn y w" data-act="demarrer">Commencer la partie (' + js.length + ' joueurs)</button><p class="muted" style="text-align:center">Tout le monde est là ? Un seul joueur touche le bouton.</p>' : '<p class="muted" style="text-align:center">Il faut au moins 2 joueurs.</p>');
   }
 
@@ -164,7 +190,7 @@
   function boardView() {
     var h = '<div class="boardwrap">' + B.render(cases || [], D, { mode: 'phone', me: me(), services: C.services }) + '</div>';
     h += offresBanner();
-    h += '<section class="turn' + (D.tour === me() ? ' mine' : '') + '" aria-live="polite">' + panel() + '</section>';
+    h += '<section class="turn' + (D.tour === me() ? ' mine' : '') + '" aria-live="polite">' + panel() + ruleBox(RU.forState(D, me(), cases)) + '</section>';
     var bf = (D.effets || []).filter(function (e) { return e.type === 'black_friday'; });
     if (bf.length) h += '<p class="banner">Black Friday : les frais de ' + bf.map(function (e) { return nm(e.j); }).join(', ') + ' sont doublés.</p>';
     return h;
@@ -265,6 +291,7 @@
     var ts = D.moi.titres, h = offresBanner();
     var sent = (D.offres || []).filter(function (o) { return o.de === me(); });
     h += sent.map(function (o) { return '<div class="banner">Offre envoyée à ' + nm(o.a) + ' : ' + esc(cases[caseIndexOfTitre(o.titre)].nom) + ' pour ' + o.prix + ' $. <button class="btn sm" data-act="offre_rep" data-a=\'{"offre":' + o.id + ',"ok":0}\'>Retirer</button></div>'; }).join('');
+    h += ruleBox(['groupe', 'hypotheque', 'offre']);
     if (!ts.length) return h + '<p class="card">Tu n’as encore aucun titre. Achète une entreprise libre quand ton pion s’y arrête.</p>';
     return h + '<div class="list" style="margin-top:10px">' + ts.map(function (t) {
       return '<div class="titre"><span class="b" style="background:' + (t.type === 'service' ? '#8A8F98' : t.couleur) + '"></span><div class="c"><h3>' + esc(t.nom) + (t.hypothequee ? ' <span class="pill">hypothéquée</span>' : '') + '</h3>' +
@@ -276,8 +303,8 @@
 
   function cartesView() {
     var ks = D.moi.cartes;
-    if (!ks.length) return '<p class="card">Aucune carte à garder. Les cartes Chance « à garder » (codes) arrivent ici.</p>';
-    return '<div class="list">' + ks.map(function (k) { return '<div class="card"><h3 style="font-size:16px">' + esc(k.titre) + '</h3><p style="margin:6px 0">' + esc(k.texte) + '</p>' + (k.aide ? '<p class="pill" style="background:var(--qbg)">' + esc(k.aide) + '</p>' : '') + '</div>'; }).join('') + '</div>';
+    if (!ks.length) return ruleBox(['codes']) + '<p class="card">Aucune carte à garder. Les cartes Chance « à garder » (codes) arrivent ici.</p>';
+    return ruleBox(['codes']) + '<div class="list">' + ks.map(function (k) { return '<div class="card"><h3 style="font-size:16px">' + esc(k.titre) + '</h3><p style="margin:6px 0">' + esc(k.texte) + '</p>' + (k.aide ? '<p class="pill" style="background:var(--qbg)">' + esc(k.aide) + '</p>' : '') + '</div>'; }).join('') + '</div>';
   }
 
   function joueursView() {
@@ -315,7 +342,7 @@
       var first = seenEvt === -1; seenEvt = ev.n;
       if (first) return;
       if (ev.type === 'chance') {
-        openSheet('<div class="chance"><p style="margin:0;font-weight:700;letter-spacing:.1em;font-size:12px">CARTE CHANCE · ' + nm(ev.j) + '</p><h2>' + esc(ev.titre) + '</h2><p>' + esc(ev.texte) + '</p>' + (ev.garde ? '<p><b>Carte à garder : elle est dans l’onglet Cartes.</b></p>' : '') + '</div><button class="btn y w" style="margin-top:12px" data-close>OK</button>');
+        openSheet('<div class="chance"><p style="margin:0;font-weight:700;letter-spacing:.1em;font-size:12px">CARTE CHANCE · ' + nm(ev.j) + '</p><h2>' + esc(ev.titre) + '</h2><p>' + esc(ev.texte) + '</p>' + (ev.garde ? '<p><b>Carte à garder : elle est dans l’onglet Cartes.</b></p>' : '') + '</div>' + ruleBox(ev.garde ? ['codes'] : ['chance']) + '<button class="btn y w" style="margin-top:12px" data-close>OK</button>');
       } else if (ev.type === 'verdict' && (ev.j === id || (ev.duel || []).indexOf(id) >= 0)) {
         verdictSheet(ev);
       } else if (ev.type === 'verdict') {
@@ -355,6 +382,7 @@
       h += '<p class="banner">Réponds <b>à voix haute</b>. Les autres joueurs voient ensuite la réponse attendue et votent.</p><button class="btn q w" data-act="repondu">J’ai répondu</button>';
     }
     if (p.phase === 'repondre' && p.qui === id && !duel && D.moi.cartes.some(function (k) { return k.kind === 'cross'; })) h += '<button class="btn w" style="margin-top:8px" data-act="code" data-a=\'{"kind":"cross"}\'>Cross-docking : une autre question</button>';
+    h += ruleBox(RU.forState(D, id, cases));
     openSheet(h, 'q');
     sheet.setAttribute('data-k', 'q'); sheet.setAttribute('data-key', key);
     sel[p.tid] = sel[p.tid] || [];
@@ -397,24 +425,15 @@
     else if (c.type === 'taxe') h += '<p>Paie ' + c.montant + ' $ à la banque.</p>';
     else if (c.type === 'battle') h += '<p>Duel sur une question : le premier qui répond juste reçoit ' + c.mise + ' $ de l’autre.</p>';
     else h += '<p>' + { go: 'Tu reçois 200 $ à chaque passage.', chance: 'Tu tires une carte Chance.', quarantaine: 'Une question à chaque tour pour sortir (3 tours au maximum).', stockage: 'Tu passes ton prochain tour.', express: 'Tu avances jusqu’à GO, sans les 200 $.' }[c.type] + '</p>';
-    openSheet(h + '<button class="btn w" data-close>Fermer</button>');
+    openSheet(h + ruleBox(RU.forCase(c), 'La règle') + '<button class="btn w" data-close>Fermer</button>');
   }
 
   function reglesSheet() {
-    var L = [
-      ['Le but', 'Acheter des entreprises logistiques, encaisser des frais chez tes concurrents et répondre juste aux questions. La plus grande fortune (argent + titres au prix d’achat) gagne.'],
-      ['Ton tour', 'Lance les dés : ton pion avance tout seul. Un double 6 te fait rejouer une fois. Chaque passage par GO rapporte 200 $. Termine avec « Fin de mon tour ».'],
-      ['Entreprise libre', 'Achète-la au prix de la case. Si tu passes, les autres joueurs ont 30 secondes pour enchérir.'],
-      ['Chez un concurrent', 'Carte Question : juste, tu ne paies rien ; faux, tu paies ses frais. Pendant 5 secondes, le propriétaire peut répondre à ta place : juste, tu lui paies ses frais ; faux, il te verse 100 $. Les services se paient sans question (50 à 250 $).'],
-      ['Les réponses', 'Propositions affichées : touche ta réponse. Sinon, réponds à voix haute : les autres joueurs voient la réponse attendue et votent Juste ou Faux.'],
-      ['Cartes Chance', 'L’effet s’applique tout seul. Les cartes à garder vont dans l’onglet Cartes et servent au bon moment.'],
-      ['Battle', 'Duel : la même question pour les deux joueurs. Le premier qui répond juste gagne la mise. Si personne ne trouve, chacun verse 100 $ à la banque.'],
-      ['Autres cases', 'Zone quarantaine : une question à chaque tour pour sortir (200 $ possible après le 2e échec, 3 tours au maximum). Stockage temporaire : tu passes ton prochain tour. Livraison express : retour à GO sans les 200 $. Taxes : paie le montant de la case.'],
-      ['Groupe complet', 'Toutes les entreprises d’une couleur : leurs frais sont doublés.'],
-      ['Argent', 'Hypothèque une entreprise pour recevoir sa valeur (pas de frais encaissés tant qu’elle est hypothéquée) ; lève l’hypothèque pour sa valeur + 50 $. Tu peux proposer un titre à un autre joueur. Sans argent ni titres à hypothéquer : faillite, tes titres reviennent à la banque.'],
-      ['Inactif ?', 'Après 2 minutes sans jouer, ton tour passe.']
-    ];
-    openSheet('<h2>Règles d’e-logiPOLY</h2>' + L.map(function (r) { return '<h3 style="font-size:15px;margin:12px 0 2px">' + r[0] + '</h3><p style="margin:0">' + r[1] + '</p>'; }).join('') + '<button class="btn y w" style="margin-top:14px" data-close>J’ai compris</button>');
+    var now = D && D.statut ? RU.forState(D, me(), cases) : ['but'];
+    var h = '<h2>Les règles</h2><button class="btn q w" data-intro="0" style="margin-bottom:12px">Revoir la présentation en 6 étapes</button>';
+    h += '<div class="rule-now"><p class="lab">En ce moment</p>' + now.map(function (k) { return '<p><b>' + esc(RU.R[k][0]) + '.</b> ' + esc(RU.R[k][1]) + '</p>'; }).join('') + '</div>';
+    h += '<p class="lab" style="margin-top:14px">Toutes les règles</p>' + Object.keys(RU.R).filter(function (k) { return now.indexOf(k) < 0; }).map(function (k) { return '<details class="rule"><summary>' + esc(RU.R[k][0]) + '</summary><p>' + esc(RU.R[k][1]) + '</p></details>'; }).join('');
+    openSheet(h + '<button class="btn y w" style="margin-top:14px" data-close>Retour au jeu</button>');
   }
 
   function viewEnd(d) {
@@ -439,7 +458,7 @@
     if (e.target.id === 'f-reg') {
       var c = e.target.querySelector('input[name="couleur"]:checked');
       api('register', { code: S.code, prenom: document.getElementById('prenom').value, couleur: c ? c.value : '' })
-        .then(function (r) { S.jeton = r.jeton; save(); cases = null; poll(true); })
+        .then(function (r) { S.jeton = r.jeton; save(); cases = null; S.intro = 1; poll(true); })
         .catch(function (er) { viewRegister(root._join, er.message); });
     }
   });
@@ -447,6 +466,8 @@
   document.addEventListener('click', function (e) {
     var t = e.target.closest('button, a, [data-case]');
     if (!t) { if (e.target.classList.contains('modal')) closeSheet(); return; }
+    if (t.dataset.introdone) { try { localStorage.setItem(introKey(), '1'); } catch (er) {} }
+    if (t.dataset.intro !== undefined) { introSheet(+t.dataset.intro); return; }
     if (t.hasAttribute('data-close')) { closeSheet(); return; }
     if (t.dataset.go === 'join') { S = {}; save(); viewJoin(); return; }
     if (t.dataset.reclaim) { api('reclaim', { code: S.code, joueur: +t.dataset.reclaim }).then(function (r) { S.jeton = r.jeton; save(); cases = null; poll(true); }).catch(function (er) { toast(er.message); }); return; }

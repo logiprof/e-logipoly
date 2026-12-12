@@ -4,7 +4,7 @@ Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 8.1
 Requires Plugins: logipoly
-Stable tag: 1.0.0
+Stable tag: 1.1.0
 License: GPLv2 or later
 
 La version entièrement virtuelle de logiPOLY : plateau, dés, pions et argent sur le téléphone, et une vue beamer pour la classe.
@@ -23,6 +23,10 @@ e-logiPOLY s'appuie entièrement sur LogiPOLY (1.8.0 ou plus récent) : mêmes p
 * Fin de partie : classement par fortune (argent + titres au prix d'achat) et PDF des questions.
 
 == Changelog ==
+
+= 1.1.0 =
+* Les règles en 6 étapes au départ : affichées sur le téléphone après l'inscription (Précédent / Suivant / Passer), revoir à tout moment ; au beamer, elles défilent toutes seules tant qu'un plateau attend ses joueurs.
+* Règles en lien avec le jeu : sous chaque action (« Revoir la règle : Acheter · Les enchères », « Chez un concurrent · Le propriétaire répond »…), dans la question, sur une carte Chance, en touchant une case, dans les onglets Mes titres et Cartes ; le bouton « ? » montre d'abord la règle utile « En ce moment », puis toutes les règles. Au beamer, la règle de la situation s'affiche à côté du plateau agrandi.
 
 = 1.0.0 =
 * Première version.
