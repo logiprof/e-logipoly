@@ -4,7 +4,7 @@ Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 8.1
 Requires Plugins: logipoly
-Stable tag: 1.4.0
+Stable tag: 1.5.0
 License: GPLv2 or later
 
 La version entièrement virtuelle de logiPOLY : plateau, dés, pions et argent sur le téléphone, et une vue beamer pour la classe.
@@ -23,6 +23,15 @@ e-logiPOLY s'appuie entièrement sur LogiPOLY (1.8.0 ou plus récent) : mêmes p
 * Fin de partie : classement par fortune (argent + titres au prix d'achat) et PDF des questions.
 
 == Changelog ==
+
+= 1.5.0 =
+* Jeu en ligne : sur /e-logipoly/, « Jouer en ligne » ouvre une salle d'attente avec les parties qui attendent des joueurs, où qu'ils soient. On rejoint une partie d'un toucher, ou on crée la sienne (durée 20, 40 ou 60 minutes, 2 à 6 joueurs, 0 à 5 ordinateurs).
+* Contre l'ordinateur : 1 à 5 joueurs ordinateur, niveau facile (environ 40 % de bonnes réponses), moyen (65 %) ou expert (85 %). Ils achètent, misent, répondent et jouent leurs cartes seuls.
+* En ligne : pseudo filtré (mots grossiers, numéros, noms complets refusés), aucune messagerie, une partie en ligne à la fois par téléphone, au plus 10 parties ouvertes. Questions à choix seulement (toute la banque LogiBanque), corrigées automatiquement.
+* Fin automatique au temps choisi, avec classement et PDF des questions. Un joueur absent plus de 3 minutes est remplacé par l'ordinateur ; « Quitter la partie » libère la place ou la laisse à l'ordinateur.
+* Page d'administration « e-logiPOLY en ligne » (menu LogiPOLY) : liste des parties en ligne, joueurs, état, et bouton Fermer.
+* Les règles s'adaptent au jeu en ligne (réponses, absence, fin, joueurs ordinateur).
+* Nécessite LogiPOLY 1.8.1.
 
 = 1.4.0 =
 * Animation du pion : il avance case par case (petit saut à chaque case) jusqu'à sa case, et recule de la même façon (cartes Marche arrière, Erreur d'aiguillage, Chariot fou). Les sauts directs (Va à…, quarantaine, Livraison express) glissent. Sur les téléphones et au beamer ; désactivée si le téléphone demande moins d'animations.

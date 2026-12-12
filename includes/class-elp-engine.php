@@ -31,6 +31,7 @@ class ELP_Engine {
 
 	public static function blank() {
 		return array(
+			'bots'   => array(),
 			'statut' => 'attente',
 			'j'      => array(),
 			'tour'   => 0,
@@ -283,6 +284,11 @@ class ELP_Engine {
 		}
 		$this->s['statut'] = 'jeu';
 		$this->s['tour']   = $a[0];
+		if ( ! empty( $this->s['online'] ) ) {
+			global $wpdb;
+			$this->s['fin_at'] = time() + 60 * (int) $this->s['duree'];
+			$wpdb->update( LP_DB::t( 'parties' ), array( 'expires' => gmdate( 'Y-m-d H:i:s', $this->s['fin_at'] + 600 ) ), array( 'id' => (int) $this->p['id'] ) );
+		}
 		$this->s['phase']  = 'lancer';
 		$this->s['actif']  = time();
 		$this->log( 'La partie commence ! Chaque joueur reçoit ' . ELP_Board::DEPART . ' $. ' . $this->name( $a[0] ) . ' commence.' );
@@ -330,6 +336,10 @@ class ELP_Engine {
 	/** Un seul joueur reste : il gagne. */
 	public function finish_last() {
 		$a = $this->actifs();
+		if ( ! empty( $this->s['online'] ) ) {
+			$this->finish_online( $a ? $this->name( $a[0] ) . ' est le dernier joueur en jeu.' : 'Plus aucun joueur en jeu.' );
+			return;
+		}
 		if ( 'fin' !== $this->s['statut'] ) {
 			$this->s['statut'] = 'fin';
 			$this->s['p']      = null;
@@ -512,7 +522,8 @@ class ELP_Engine {
 	 */
 	public function ask( $qui, $ctx, $opts = array() ) {
 		$j   = $this->lp[ (int) $qui ] ?? null;
-		$tries = ! empty( $opts['duel'] ) ? 3 : 1;
+		$qcm_only = ! empty( $this->s['qcm_only'] );
+		$tries    = $qcm_only ? 12 : ( ! empty( $opts['duel'] ) ? 3 : 1 );
 		$r   = null;
 		for ( $k = 0; $k < $tries; $k++ ) {
 			$r = LP_Draw::question( $this->p, $j, 'quarantaine' === ( $ctx['k'] ?? '' ) ? 'quarantaine' : 'normal' );
@@ -522,7 +533,7 @@ class ELP_Engine {
 				return false;
 			}
 			$q = LP_Bank::payload( (int) $this->tirage_item( $r['tirage'] ), true, (int) $r['tirage'] );
-			if ( empty( $opts['duel'] ) || $this->qcm( $q ) || $k === $tries - 1 ) {
+			if ( ( empty( $opts['duel'] ) && ! $qcm_only ) || $this->qcm( $q ) || $k === $tries - 1 ) {
 				break;
 			}
 			$this->cancel_tirage( $r['tirage'] );
@@ -547,7 +558,7 @@ class ELP_Engine {
 			'qui'    => (int) $qui,
 			'tid'    => (int) $r['tirage'],
 			'q'      => $q,
-			'qcm'    => $this->qcm( $q ) && ( (int) $this->p['qcm'] || ! empty( $opts['duel'] ) ),
+			'qcm'    => $this->qcm( $q ) && ( (int) $this->p['qcm'] || ! empty( $opts['duel'] ) || $qcm_only ),
 			'bonnes' => LP_Draw::good_letters( $q ),
 			'chrono' => $chrono,
 			'debut'  => time(),
@@ -1456,6 +1467,16 @@ class ELP_Engine {
 			return false;
 		}
 		$now = time();
+		if ( ! empty( $this->s['online'] ) ) {
+			if ( $now >= (int) $this->s['fin_at'] ) {
+				$this->finish_online( 'Temps écoulé : fin de la partie.' );
+				return true;
+			}
+			$this->replace_absent();
+		}
+		if ( ! empty( $this->s['bots'] ) && $this->bots_tick() ) {
+			return true;
+		}
 		$p   = $this->s['p'];
 		if ( $p && $now >= (int) $p['fin'] ) {
 			switch ( $p['type'] ) {
@@ -1495,12 +1516,208 @@ class ELP_Engine {
 			}
 		}
 		// Joueur inactif : son tour passe.
-		if ( ! $p && $now - (int) $this->s['actif'] >= self::INACTIF_S ) {
+		if ( ! $p && $now - (int) $this->s['actif'] >= self::INACTIF_S && ! $this->is_bot( $this->current() ) ) {
 			$this->log( $this->name( $this->current() ) . ' ne joue plus depuis 2 minutes : son tour passe.' );
 			$this->next_turn();
 			return true;
 		}
 		return false;
+	}
+
+	/* ===================================================== Joueurs ordinateur */
+
+	/** Taux de bonnes réponses par niveau. */
+	const NIVEAUX = array( 'facile' => 0.40, 'moyen' => 0.65, 'expert' => 0.85 );
+
+	public function is_bot( $id ) {
+		return isset( $this->s['bots'][ (string) (int) $id ] );
+	}
+
+	private function bot_level( $id ) {
+		$n = $this->s['bots'][ (string) (int) $id ] ?? 'moyen';
+		return self::NIVEAUX[ $n ] ?? 0.65;
+	}
+
+	private function luck( $p ) {
+		return mt_rand( 0, 999 ) < $p * 1000;
+	}
+
+	/**
+	 * Fait jouer les ordinateurs : une action à la fois, avec un petit délai pour que les autres voient ce qui se passe.
+	 *
+	 * @return bool une action a été faite.
+	 */
+	private function bots_tick() {
+		$now = time();
+		if ( $now < (int) ( $this->s['bot_at'] ?? 0 ) ) {
+			return false;
+		}
+		$p   = $this->s['p'];
+		$did = false;
+		if ( $p ) {
+			switch ( $p['type'] ) {
+				case 'achat':
+					if ( $this->is_bot( $p['j'] ) ) {
+						$c   = ELP_Board::get( $p['case'] );
+						$buy = $this->argent( $p['j'] ) - $c['prix'] >= 250 && $this->luck( 0.85 );
+						$code = ELP_Cards::find( $p['j'], 'liquidation' ) ? 'liquidation' : ( ELP_Cards::find( $p['j'], 'remise' ) ? 'remise' : '' );
+						$r    = $buy ? $this->buy( $p['j'], $code ) : $this->pass( $p['j'] );
+						if ( is_wp_error( $r ) ) {
+							$this->pass( $p['j'] );
+						}
+						$did = true;
+					}
+					break;
+				case 'enchere':
+					$c = ELP_Board::get( $p['case'] );
+					foreach ( $this->others( $p['j'] ) as $b ) {
+						if ( $this->is_bot( $b ) && (int) $p['best'] !== $b ) {
+							$m = (int) $p['m'] + 10 * mt_rand( 1, 5 );
+							if ( $m <= (int) ( $c['prix'] * 0.9 ) && $this->argent( $b ) - $m >= 200 && $this->luck( 0.6 ) ) {
+								$this->bid( $b, $m );
+								$did = true;
+								break;
+							}
+						}
+					}
+					break;
+				case 'proprio':
+					if ( $this->is_bot( $p['owner'] ) && empty( $p['claim'] ) && $this->luck( $this->bot_level( $p['owner'] ) - 0.2 ) ) {
+						$this->act( (int) $p['owner'], 'je_reponds', array() );
+						$did = true;
+					}
+					break;
+				case 'question':
+					$did = $this->bot_answer( $p );
+					break;
+				case 'choix':
+					if ( $this->is_bot( $p['j'] ) ) {
+						$v  = $p['options'][ array_rand( $p['options'] ) ];
+						$v2 = $p['mine'] ? $p['mine'][ array_rand( $p['mine'] ) ] : 0;
+						$this->act( (int) $p['j'], 'choix', array( 'v' => $v, 'v2' => $v2 ) );
+						$did = true;
+					}
+					break;
+			}
+		} else {
+			$cur = $this->current();
+			if ( $this->is_bot( $cur ) ) {
+				$did = $this->bot_turn( $cur );
+			}
+		}
+		// Offres reçues par un ordinateur : il accepte si le prix est raisonnable.
+		foreach ( $this->s['offres'] as $o ) {
+			if ( $this->is_bot( $o['a'] ) ) {
+				$c  = ELP_Board::get( ELP_Board::case_of_titre( $o['titre'] ) );
+				$ok = $o['prix'] <= (int) ( ( $c['prix'] ?? 0 ) * 0.9 ) && $this->argent( $o['a'] ) - $o['prix'] >= 200;
+				$this->answer_offer( (int) $o['a'], (int) $o['id'], $ok );
+				$did = true;
+				break;
+			}
+		}
+		if ( $did ) {
+			$this->s['bot_at'] = $now + 2;
+		}
+		return $did;
+	}
+
+	private function bot_turn( $id ) {
+		// Dette : hypothéquer, sinon faillite.
+		if ( $this->argent( $id ) < 0 ) {
+			foreach ( $this->titles_of( $id ) as $t ) {
+				if ( 'entreprise' === $t['type'] && ! $t['hypothequee'] ) {
+					$this->mortgage( $id, $t['id'], false );
+					return true;
+				}
+			}
+			$this->bankrupt( $id );
+			return true;
+		}
+		if ( 'lancer' === $this->s['phase'] ) {
+			$pl = $this->s['j'][ (string) $id ];
+			if ( ! empty( $pl['qin'] ) && empty( $this->s['qok'] ) ) {
+				if ( ELP_Cards::find( $id, 'sortie' ) ) {
+					return ! is_wp_error( $this->act( $id, 'quarantaine', array( 'how' => 'carte' ) ) );
+				}
+				$how = ( (int) $pl['qn'] >= 2 && $this->argent( $id ) > 700 ) ? 'payer' : 'question';
+				return ! is_wp_error( $this->act( $id, 'quarantaine', array( 'how' => $how ) ) );
+			}
+			return ! is_wp_error( $this->act( $id, 'lancer', array() ) );
+		}
+		// Lever une hypothèque si l'argent le permet, puis finir le tour.
+		foreach ( $this->titles_of( $id ) as $t ) {
+			if ( $t['hypothequee'] && $this->argent( $id ) - ( $t['hypotheque'] + 50 ) >= 600 ) {
+				$this->mortgage( $id, $t['id'], true );
+				return true;
+			}
+		}
+		return ! is_wp_error( $this->act( $id, 'fin_tour', array() ) );
+	}
+
+	/** Un ordinateur répond (QCM) après quelques secondes, juste selon son niveau. */
+	private function bot_answer( $p ) {
+		$now = time();
+		if ( 'vote' === $p['phase'] ) {
+			foreach ( (array) $p['votants'] as $v ) {
+				if ( $this->is_bot( $v ) && ! isset( $p['votes'][ (string) $v ] ) ) {
+					$this->vote( $v, true );
+					return true;
+				}
+			}
+			return false;
+		}
+		$who = $p['duel'] ? $p['duel'] : array( (int) $p['qui'] );
+		foreach ( $who as $b ) {
+			if ( ! $this->is_bot( $b ) || isset( $p['reps'][ (string) $b ] ) ) {
+				continue;
+			}
+			$wait = 4 + ( (int) $b + (int) $p['tid'] ) % 6; // 4 à 9 secondes
+			if ( $now - (int) $p['debut'] < $wait ) {
+				continue;
+			}
+			$ok = $this->luck( $this->bot_level( $b ) );
+			if ( $p['qcm'] ) {
+				$letters = wp_list_pluck( $p['q']['choix'], 'lettre' );
+				$wrong   = array_values( array_diff( $letters, $p['bonnes'] ) );
+				$pick    = $ok || ! $wrong ? $p['bonnes'] : array( $wrong[ array_rand( $wrong ) ] );
+				$this->choose( $b, $pick );
+			} else {
+				$this->verdict( $ok, $b );
+			}
+			return true;
+		}
+		return false;
+	}
+
+	/** Partie en ligne : un joueur qui ne revient plus (3 minutes) est remplacé par l'ordinateur. */
+	private function replace_absent() {
+		foreach ( $this->lp as $id => $j ) {
+			if ( $this->is_bot( $id ) || ! empty( $this->s['j'][ (string) $id ]['elim'] ) ) {
+				continue;
+			}
+			if ( $j['vu'] && strtotime( $j['vu'] . ' UTC' ) < time() - 180 ) {
+				$this->to_bot( $id, $j['prenom'] . ' ne revient plus : l’ordinateur joue à sa place.' );
+			}
+		}
+	}
+
+	public function to_bot( $id, $msg ) {
+		$this->s['bots'][ (string) (int) $id ] = $this->s['niveau'] ?? 'moyen';
+		$this->log( $msg );
+		if ( ! array_filter( array_keys( $this->lp ), function ( $k ) { return ! $this->is_bot( $k ) && empty( $this->s['j'][ (string) $k ]['elim'] ); } ) ) {
+			$this->finish_online( 'Plus aucun joueur humain : fin de la partie.' );
+		}
+	}
+
+	/** Fin d'une partie en ligne : classement, plateau fermé dans LogiPOLY (écran de fin et PDF). */
+	public function finish_online( $msg ) {
+		global $wpdb;
+		$this->s['statut'] = 'fin';
+		$this->s['p']      = null;
+		$this->log( $msg );
+		$this->event( array( 'type' => 'fin' ) );
+		$wpdb->update( LP_DB::t( 'parties' ), array( 'statut' => 'terminee', 'expires' => gmdate( 'Y-m-d H:i:s' ) ), array( 'id' => (int) $this->p['id'] ) );
+		LP_Pdf::file_url( LP_DB::partie( (int) $this->p['id'] ) );
 	}
 
 	/* ========================================================= État public */
@@ -1533,7 +1750,8 @@ class ELP_Engine {
 				'qn'      => (int) ( $st['qn'] ?? 0 ),
 				'skip'    => (int) ( $st['skip'] ?? 0 ),
 				'titres'  => count( array_filter( $owners, function ( $o ) use ( $id ) { return $o['owner'] === (int) $id; } ) ),
-				'enligne' => $j['vu'] && strtotime( $j['vu'] . ' UTC' ) > time() - 30,
+				'enligne' => $this->is_bot( $id ) || ( $j['vu'] && strtotime( $j['vu'] . ' UTC' ) > time() - 30 ),
+				'bot'     => $this->is_bot( $id ),
 			);
 		}
 		$out = array(
@@ -1551,6 +1769,10 @@ class ELP_Engine {
 			'actif'   => (int) $this->s['actif'],
 			'now'     => time(),
 			'offres'  => array_values( $this->s['offres'] ),
+			'online'  => ! empty( $this->s['online'] ),
+			'fin_at'  => (int) ( $this->s['fin_at'] ?? 0 ),
+			'bots'    => array_map( 'intval', array_keys( (array) ( $this->s['bots'] ?? array() ) ) ),
+			'niveau'  => $this->s['niveau'] ?? '',
 		);
 		if ( $full ) {
 			$out['cases'] = ELP_Board::cases();

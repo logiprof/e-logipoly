@@ -16,7 +16,7 @@ class ELP_Rest {
 	}
 
 	public static function routes() {
-		foreach ( array( 'join', 'register', 'reclaim', 'state', 'act' ) as $r ) {
+		foreach ( array( 'join', 'register', 'reclaim', 'state', 'act', 'salle', 'creer', 'quitter' ) as $r ) {
 			register_rest_route(
 				self::NS,
 				'/' . $r,
@@ -111,6 +111,7 @@ class ELP_Rest {
 			'code'    => $p['code'],
 			'plateau' => (int) $p['table_no'],
 			'qcm'     => (int) $p['qcm'],
+			'online'  => ELP_Online::is_online( $p ),
 		);
 	}
 
@@ -140,6 +141,7 @@ class ELP_Rest {
 				'couleurs' => $cols,
 				'max'      => LP_Game::MAX_JOUEURS,
 				'commence' => 'attente' !== ( $s['statut'] ?? 'attente' ),
+				'online'   => ELP_Online::is_online( $p ),
 			)
 		);
 	}
@@ -149,17 +151,110 @@ class ELP_Rest {
 		if ( is_wp_error( $p ) ) {
 			return $p;
 		}
-		$j = LP_Game::add( $p, (string) $req->get_param( 'prenom' ), (string) $req->get_param( 'couleur' ), false );
+		$prenom = (string) $req->get_param( 'prenom' );
+		$online = ELP_Online::is_online( $p );
+		$dev    = (string) $req->get_param( 'dev' );
+		if ( $online ) {
+			$prenom = ELP_Online::pseudo( $prenom );
+			if ( is_wp_error( $prenom ) ) {
+				return $prenom;
+			}
+			if ( ELP_Online::device_game( $dev ) ) {
+				return new WP_Error( 'elp_device', 'Tu joues déjà une partie en ligne sur ce téléphone : termine-la ou quitte-la d’abord.', array( 'status' => 409 ) );
+			}
+			$s = ELP_DB::load( $p['id'] );
+			if ( 'attente' !== ( $s['statut'] ?? '' ) ) {
+				return new WP_Error( 'elp_commence', 'Cette partie a déjà commencé : choisis-en une autre dans la salle d’attente.', array( 'status' => 409 ) );
+			}
+			if ( count( LP_Game::joueurs( $p['id'] ) ) >= (int) ( $s['places'] ?? 6 ) ) {
+				return new WP_Error( 'elp_complet', 'Cette partie est complète.', array( 'status' => 409 ) );
+			}
+		}
+		$j = LP_Game::add( $p, $prenom, (string) $req->get_param( 'couleur' ), false );
 		if ( is_wp_error( $j ) ) {
 			return $j;
 		}
 		ELP_Engine::with(
 			$p,
-			function ( $e ) {
-				return true; // Le nouveau joueur reçoit sa place et son argent de départ.
+			function ( $e ) use ( $online ) {
+				// Le nouveau joueur reçoit sa place et son argent de départ ; une partie en ligne complète commence.
+				if ( $online && 'attente' === $e->s['statut'] && count( $e->lp ) >= (int) ( $e->s['places'] ?? 6 ) ) {
+					$e->start();
+				}
+				return true;
 			}
 		);
+		if ( $online ) {
+			ELP_Online::device_set( $dev, $p['id'], 3600 * ELP_Online::ATTENTE_H + 3600 );
+		}
 		return self::out( array( 'jeton' => $j['jeton'] ) );
+	}
+
+	/** Salle d'attente des parties en ligne (ouverte à tous). */
+	public static function r_salle( WP_REST_Request $req ) {
+		$ok = self::rate( 'salle' . ( $_SERVER['REMOTE_ADDR'] ?? '' ), 60 ); // phpcs:ignore
+		if ( is_wp_error( $ok ) ) {
+			return $ok;
+		}
+		$out          = ELP_Online::lobby();
+		$out['moi']   = ELP_Online::device_game( (string) $req->get_param( 'dev' ) ) ? true : false;
+		$cols         = array();
+		foreach ( lp_couleurs() as $k => $c ) {
+			$cols[] = array( 'key' => $k, 'label' => $c['label'], 'hex' => $c['hex'] );
+		}
+		$out['couleurs'] = $cols;
+		return self::out( $out );
+	}
+
+	public static function r_creer( WP_REST_Request $req ) {
+		$ok = self::rate( 'creer' . ( $_SERVER['REMOTE_ADDR'] ?? '' ), 6 ); // phpcs:ignore
+		if ( is_wp_error( $ok ) ) {
+			return $ok;
+		}
+		$r = ELP_Online::create(
+			array(
+				'pseudo'  => $req->get_param( 'pseudo' ),
+				'couleur' => $req->get_param( 'couleur' ),
+				'duree'   => $req->get_param( 'duree' ),
+				'places'  => $req->get_param( 'places' ),
+				'ordis'   => $req->get_param( 'ordis' ),
+				'niveau'  => $req->get_param( 'niveau' ),
+				'dev'     => $req->get_param( 'dev' ),
+			)
+		);
+		return is_wp_error( $r ) ? $r : self::out( $r );
+	}
+
+	/** Quitter une partie en ligne : en attente, la place se libère ; en cours, l'ordinateur prend la place. */
+	public static function r_quitter( WP_REST_Request $req ) {
+		$m = self::me( $req );
+		if ( is_wp_error( $m ) ) {
+			return $m;
+		}
+		list( $p, $j ) = $m;
+		ELP_Online::device_clear( (string) $req->get_param( 'dev' ) );
+		if ( ! ELP_Online::is_online( $p ) || self::ended( $p ) ) {
+			return self::out( array( 'ok' => true ) );
+		}
+		ELP_Engine::with(
+			$p,
+			function ( $e ) use ( $j ) {
+				$id = (int) $j['id'];
+				if ( 'attente' === $e->s['statut'] ) {
+					LP_Game::remove( $e->p, $id );
+					unset( $e->s['j'][ (string) $id ] );
+					$e->sync_players();
+					$humans = array_filter( array_keys( $e->lp ), function ( $k ) use ( $e ) { return ! $e->is_bot( $k ); } );
+					if ( ! $humans ) {
+						$e->finish_online( 'Plus personne dans la partie.' );
+					}
+				} elseif ( 'jeu' === $e->s['statut'] && empty( $e->s['j'][ (string) $id ]['elim'] ) ) {
+					$e->to_bot( $id, $j['prenom'] . ' a quitté la partie : l’ordinateur joue à sa place.' );
+				}
+				return true;
+			}
+		);
+		return self::out( array( 'ok' => true ) );
 	}
 
 	public static function r_reclaim( WP_REST_Request $req ) {

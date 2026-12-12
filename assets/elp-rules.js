@@ -45,7 +45,7 @@
   function forState(st, me, cases) {
     var p = st.p, pl = null, k = [];
     (st.joueurs || []).forEach(function (j) { if (j.id === me) pl = j; });
-    if (st.statut === 'attente') return ['but', 'depart', 'tour'];
+    if (st.statut === 'attente') return st.online ? ['but', 'ordi', 'fin'] : ['but', 'depart', 'tour'];
     if (p) {
       if (p.type === 'achat') return ['achat', 'enchere'];
       if (p.type === 'enchere') return ['enchere'];
@@ -82,5 +82,21 @@
     return R[c.type] ? [c.type] : [];
   }
 
-  window.ELPRules = { R: R, INTRO: INTRO, forState: forState, forCase: forCase };
+  /** Partie en ligne : quelques règles changent. */
+  var BASE = {}, ONLINE = {
+    reponse: ['Répondre', 'En ligne, chaque question a des propositions : touche ta réponse, l’appli corrige tout de suite. Chrono écoulé sans réponse : faux.'],
+    inactif: ['Joueur absent', 'Après 2 minutes sans action, le tour passe au joueur suivant. Après 3 minutes sans connexion, l’ordinateur prend ta place jusqu’à la fin.'],
+    fin: ['La fin de la partie', 'La partie s’arrête toute seule à la fin du temps choisi (20, 40 ou 60 minutes). Le classement compte la fortune : argent plus titres au prix d’achat. Chacun peut télécharger le PDF des questions.'],
+    ordi: ['Les joueurs ordinateur', 'Ils jouent seuls, au niveau choisi : facile (environ 4 bonnes réponses sur 10), moyen (6 à 7) ou expert (8 à 9). Ils achètent, misent et répondent comme toi.']
+  };
+  function setOnline(on) {
+    Object.keys(ONLINE).forEach(function (k) {
+      if (!(k in BASE)) BASE[k] = R[k] || null;
+      if (on) R[k] = ONLINE[k];
+      else if (BASE[k]) R[k] = BASE[k];
+      else delete R[k];
+    });
+  }
+
+  window.ELPRules = { R: R, INTRO: INTRO, forState: forState, forCase: forCase, setOnline: setOnline };
 })();

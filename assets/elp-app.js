@@ -36,6 +36,9 @@
 
   try { S = JSON.parse(localStorage.getItem('elp_session') || '{}') || {}; } catch (e) { S = {}; }
   function save() { try { localStorage.setItem('elp_session', JSON.stringify(S)); } catch (e) {} }
+  var DEV = '';
+  try { DEV = localStorage.getItem('elp_dev') || ''; if (!DEV) { DEV = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); localStorage.setItem('elp_dev', DEV); } } catch (e) { DEV = String(Math.random()).slice(2) + String(Date.now()); }
+  var NIV = { facile: 'Facile', moyen: 'Moyen', expert: 'Expert' };
 
   function api(path, body) {
     return fetch(C.rest + '/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}), credentials: 'omit' })
@@ -59,7 +62,61 @@
       '<p class="muted" style="text-align:center;margin:0">Le plateau virtuel : dés, pions, cartes et argent sur ton téléphone.</p>' +
       '<form id="f-join" class="card" style="display:flex;flex-direction:column;gap:10px"><label for="code"><b>Code du plateau</b> <span class="muted">(4 lettres, sur la fiche)</span></label>' +
       '<input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" value="' + esc(S.code || C.code || '') + '" style="text-transform:uppercase;font-family:var(--disp);font-size:24px;letter-spacing:.2em;text-align:center">' +
-      (err ? '<p class="err" role="alert">' + esc(err) + '</p>' : '') + '<button class="btn y w">Rejoindre</button></form></div>';
+      (err ? '<p class="err" role="alert">' + esc(err) + '</p>' : '') + '<button class="btn y w">Rejoindre</button></form>' +
+      '<div class="card" style="display:flex;flex-direction:column;gap:10px"><b>Pas de code ?</b><p class="muted" style="margin:0">Joue en ligne avec des joueurs d’ailleurs, ou contre l’ordinateur. Toutes les questions de la banque, avec propositions de réponse.</p>' +
+      '<button type="button" class="btn q w" data-go="salle">Jouer en ligne</button><button type="button" class="btn w" data-go="ordi">Jouer contre l’ordinateur</button></div></div>';
+  }
+
+  /* ---------------- En ligne : salle d'attente, créer une partie ---------------- */
+
+  var salleT = null, salleData = null;
+  function viewSalle(err) {
+    stopPoll();
+    clearTimeout(salleT);
+    api('salle', { dev: DEV }).then(function (d) {
+      salleData = d;
+      var h = '<div class="join"><img class="logo" src="' + esc(C.logo) + '" alt="logiPOLY"><h1 style="text-align:center;font-size:22px">Jouer en ligne</h1>' +
+        '<p class="muted" style="text-align:center;margin:0">Rejoins une partie qui attend des joueurs, ou crée la tienne. Pas de messagerie : seulement le jeu.</p>';
+      if (err) h += '<p class="err" role="alert">' + esc(err) + '</p>';
+      if (d.moi && S.jeton) h += '<button class="btn y w" data-go="reprendre">Reprendre ma partie</button>';
+      h += '<h2 style="font-size:17px;margin-top:8px">Parties en attente</h2>';
+      if (!d.attente.length) h += '<p class="card">Aucune partie n’attend de joueurs pour l’instant. Crée la tienne : d’autres joueurs pourront la rejoindre.</p>';
+      h += '<div class="list">' + d.attente.map(function (g) {
+        var hum = g.joueurs.filter(function (j) { return !j.bot; }).length, bots = g.joueurs.length - hum;
+        return '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><h3 style="font-size:16px">' + esc(g.nom) + '</h3><span class="pill">' + g.joueurs.length + ' / ' + g.places + '</span></div>' +
+          '<p class="muted" style="margin:6px 0">' + g.duree + ' min' + (bots ? ' · ' + bots + ' ordinateur' + (bots > 1 ? 's' : '') + ' (' + NIV[g.niveau] + ')' : '') + '</p>' +
+          '<div class="legend" style="margin:0 0 10px">' + g.joueurs.map(function (j) { return '<span class="pill" style="background:#fff;box-shadow:0 0 0 1px var(--ligne)"><span class="dot" style="background:' + j.couleur + '"></span> ' + esc(j.pseudo) + (j.bot ? ' · ordi' : '') + '</span>'; }).join('') + '</div>' +
+          '<button class="btn y w" data-joincode="' + esc(g.code) + '">Rejoindre</button></div>';
+      }).join('') + '</div>';
+      h += '<p class="muted" style="text-align:center">' + d.en_cours + ' partie' + (d.en_cours > 1 ? 's' : '') + ' en cours · ' + (d.attente.length + d.en_cours) + ' / ' + d.max + ' parties ouvertes</p>';
+      h += '<button class="btn q w" data-go="creer">Créer une partie</button><button class="btn w" data-go="ordi">Jouer contre l’ordinateur</button><button class="btn w" data-go="join">J’ai un code de classe</button></div>';
+      root.innerHTML = h;
+      salleT = setTimeout(function () { if (root.querySelector('[data-joincode], [data-go="creer"]') && !root.querySelector('form')) viewSalle(); }, 4000);
+    }).catch(function (e) { viewJoin(e.message); });
+  }
+
+  var lastCreer = {};
+  function viewCreer(solo, err) {
+    clearTimeout(salleT);
+    var L = err ? lastCreer : {};
+    function sel(v, def) { return (L[v] !== undefined ? L[v] : def); }
+    var cols = (salleData && salleData.couleurs) || [];
+    var h = '<div class="join"><img class="logo" src="' + esc(C.logo) + '" alt="logiPOLY"><h1 style="text-align:center;font-size:22px">' + (solo ? 'Contre l’ordinateur' : 'Créer une partie en ligne') + '</h1>' +
+      '<form id="f-creer" class="card" style="display:flex;flex-direction:column;gap:12px" data-solo="' + (solo ? 1 : 0) + '">' +
+      '<label for="pseudo"><b>Ton pseudo</b> <span class="muted">(2 à 16 caractères, pas ton nom complet)</span></label><input id="pseudo" maxlength="16" autocomplete="nickname" value="' + esc(S.pseudo || '') + '">' +
+      '<fieldset style="border:0;padding:0;margin:0"><legend><b>La couleur de ton pion</b></legend><div class="colors">' + cols.map(function (c, k) { return '<label><input type="radio" name="couleur" value="' + c.key + '"' + ((L.couleur ? L.couleur === c.key : k === 0) ? ' checked' : '') + '><span class="dot" style="background:' + c.hex + '"></span>' + esc(c.label) + '</label>'; }).join('') + '</div></fieldset>' +
+      '<label for="duree"><b>Durée de la partie</b></label><select id="duree">' + [20, 40, 60].map(function (n) { return '<option value="' + n + '"' + (n === +sel('duree', 40) ? ' selected' : '') + '>' + n + ' minutes</option>'; }).join('') + '</select>';
+    if (!solo) h += '<label for="places"><b>Nombre de joueurs</b> <span class="muted">(toi compris)</span></label><select id="places">' + [2, 3, 4, 5, 6].map(function (n) { return '<option value="' + n + '"' + (n === +sel('places', 4) ? ' selected' : '') + '>' + n + ' joueurs</option>'; }).join('') + '</select>';
+    h += '<label for="ordis"><b>Joueurs ordinateur</b></label><select id="ordis">' + (solo ? [1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5]).map(function (n) { return '<option value="' + n + '"' + (n === +sel('ordis', solo ? 2 : 0) ? ' selected' : '') + '>' + (n ? n + ' ordinateur' + (n > 1 ? 's' : '') : 'Aucun') + '</option>'; }).join('') + '</select>' +
+      '<label for="niveau"><b>Niveau de l’ordinateur</b></label><select id="niveau">' + [['facile', 'Facile : environ 4 bonnes réponses sur 10'], ['moyen', 'Moyen : environ 6 à 7 sur 10'], ['expert', 'Expert : environ 8 à 9 sur 10']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === sel('niveau', 'moyen') ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+      (solo ? '' : '<p class="muted" style="margin:0">La partie commence quand elle est complète, ou quand un joueur touche « Commencer ».</p>') +
+      (err ? '<p class="err" role="alert">' + esc(err) + '</p>' : '') + '<button class="btn y w">' + (solo ? 'Commencer' : 'Créer la partie') + '</button></form><button class="btn" data-go="salle">Retour</button></div>';
+    root.innerHTML = h;
+  }
+
+  function quitOnline() {
+    if (!window.confirm('Quitter la partie ? ' + (D && D.statut === 'jeu' ? 'L’ordinateur jouera à ta place.' : 'Ta place se libère.'))) return;
+    api('quitter', { jeton: S.jeton, dev: DEV }).catch(function () {}).then(function () { stopPoll(); S = {}; save(); D = null; cases = null; viewSalle(); });
   }
 
   function join(code) {
@@ -78,7 +135,7 @@
         j.joueurs.map(function (p) { return '<button class="btn sm" data-reclaim="' + p.id + '"' + (p.elim ? ' disabled' : '') + '>' + esc(p.prenom) + '</button>'; }).join('') + '</div></div>';
     }
     if ((j.joueurs || []).length < j.max) {
-      h += '<form id="f-reg" class="card" style="display:flex;flex-direction:column;gap:12px"><label for="prenom"><b>Ton prénom</b></label><input id="prenom" maxlength="30" autocomplete="given-name">' +
+      h += '<form id="f-reg" class="card" style="display:flex;flex-direction:column;gap:12px"><label for="prenom"><b>' + (j.online ? 'Ton pseudo</b> <span class="muted">(2 à 16 caractères, pas ton nom complet)</span>' : 'Ton prénom</b>') + '</label><input id="prenom" maxlength="' + (j.online ? 16 : 30) + '" autocomplete="' + (j.online ? 'nickname' : 'given-name') + '">' +
         '<fieldset style="border:0;padding:0;margin:0"><legend><b>La couleur de ton pion</b></legend><div class="colors">' +
         j.couleurs.map(function (c, k) { return '<label class="' + (taken[c.key] ? 'taken' : '') + '"><input type="radio" name="couleur" value="' + c.key + '"' + (taken[c.key] ? ' disabled' : '') + '><span class="dot" style="background:' + c.hex + '"></span>' + esc(c.label) + '</label>'; }).join('') +
         '</div></fieldset>' + (err ? '<p class="err" role="alert">' + esc(err) + '</p>' : '') + '<button class="btn y w">Je joue</button></form>';
@@ -129,12 +186,13 @@
   /* ---------------- Rendu ---------------- */
 
   function render() {
+    if (RU.setOnline) RU.setOnline(!!(D && D.online));
     if (!D) return;
     var keep = {};
     root.querySelectorAll('[data-keep]').forEach(function (el) { keep[el.getAttribute('data-keep')] = el.value; });
     var my = P(me());
     var h = '<header class="top"><img src="' + esc(C.icone) + '" alt="" style="height:30px"><div class="who"><span class="dot" style="background:' + my.couleur + '"></span> ' + esc(my.prenom) +
-      '<small>' + esc(D.partie.nom) + ' · plateau ' + D.partie.plateau + ' · ' + esc(D.partie.code) + '</small></div><div class="cash' + (my.argent < 0 ? ' neg' : '') + '">' + my.argent + ' $</div><button class="btn sm" data-sheet="regles" aria-label="Règles du jeu" style="min-height:36px;padding:4px 10px;background:transparent;color:#fff;border-color:#fff">?</button></header><main>';
+      '<small>' + esc(D.partie.nom) + (D.online ? (D.statut === 'jeu' ? ' · fin dans <span data-mmss="' + D.fin_at + '"></span>' : ' · en ligne') : ' · plateau ' + D.partie.plateau + ' · ' + esc(D.partie.code)) + '</small></div><div class="cash' + (my.argent < 0 ? ' neg' : '') + '">' + my.argent + ' $</div><button class="btn sm" data-sheet="regles" aria-label="Règles du jeu" style="min-height:36px;padding:4px 10px;background:transparent;color:#fff;border-color:#fff">?</button></header><main>';
     if (D.statut === 'attente') h += lobby();
     else if (tab === 'plateau') h += boardView();
     else if (tab === 'titres') h += titresView();
@@ -173,6 +231,13 @@
 
   function lobby() {
     var js = D.joueurs.filter(function (j) { return !j.elim; });
+    if (D.online) {
+      return '<div class="card" style="text-align:center"><img src="' + esc(C.logo) + '" alt="logiPOLY" style="width:200px"><h2 style="margin:10px 0 4px">En attente de joueurs</h2><p class="muted">Partie en ligne · ' + js.length + ' joueur' + (js.length > 1 ? 's' : '') + '. Elle commence quand elle est complète, ou quand un joueur touche « Commencer ».</p></div>' +
+        '<div class="plist" style="margin:12px 0">' + js.map(function (j) { return '<div class="prow"><span class="dot" style="background:' + j.couleur + '"></span><span class="nm">' + esc(j.prenom) + (j.bot ? '<small>Ordinateur · ' + esc(NIV[D.niveau] || '') + '</small>' : (j.id === me() ? '<small>toi</small>' : '')) + '</span></div>'; }).join('') + '</div>' +
+        '<button class="btn q w" data-intro="0" style="margin-bottom:10px">Les règles en 6 étapes</button>' +
+        (js.length >= 2 ? '<button class="btn y w" data-act="demarrer">Commencer maintenant (' + js.length + ' joueurs)</button>' : '') +
+        '<button class="btn w" style="margin-top:10px" data-go="quitter">Quitter</button>';
+    }
     return '<div class="card" style="text-align:center"><img src="' + esc(C.logo) + '" alt="logiPOLY" style="width:200px"><h2 style="margin:10px 0 4px">En attente des joueurs</h2><p class="muted">Les autres joueurs scannent le QR code de la fiche ou tapent le code <b class="money">' + esc(D.partie.code) + '</b>.</p></div>' +
       '<div class="plist" style="margin:12px 0">' + js.map(function (j) { return '<div class="prow"><span class="dot" style="background:' + j.couleur + '"></span><span class="nm">' + esc(j.prenom) + '</span><span class="muted">1 500 $</span></div>'; }).join('') + '</div>' +
       '<button class="btn q w" data-intro="0" style="margin-bottom:10px">Les règles en 6 étapes</button>' +
@@ -347,8 +412,8 @@
   function joueursView() {
     var js = D.joueurs.slice().sort(function (a, b) { return (a.elim - b.elim) || (b.fortune - a.fortune); });
     return '<div class="plist">' + js.map(function (j) {
-      return '<div class="prow' + (j.id === D.tour ? ' cur' : '') + (j.elim ? ' out' : '') + '"><span class="dot" style="background:' + j.couleur + '"></span><span class="nm">' + esc(j.prenom) + '<small>' + esc((caseOf(j.pos) || {}).nom || '') + (j.qin ? ' · quarantaine' : '') + (j.skip ? ' · passe son tour' : '') + (j.enligne ? '' : ' · hors ligne') + '</small></span><span style="text-align:right"><span class="money' + (j.argent < 0 ? ' neg' : '') + '">' + j.argent + ' $</span><br><span class="muted" style="font-size:12px">fortune ' + j.fortune + ' $ · ' + j.titres + ' titres</span></span></div>';
-    }).join('') + '</div>';
+      return '<div class="prow' + (j.id === D.tour ? ' cur' : '') + (j.elim ? ' out' : '') + '"><span class="dot" style="background:' + j.couleur + '"></span><span class="nm">' + esc(j.prenom) + '<small>' + esc((caseOf(j.pos) || {}).nom || '') + (j.qin ? ' · quarantaine' : '') + (j.skip ? ' · passe son tour' : '') + (j.bot ? ' · ordinateur' : (j.enligne ? '' : ' · hors ligne')) + '</small></span><span style="text-align:right"><span class="money' + (j.argent < 0 ? ' neg' : '') + '">' + j.argent + ' $</span><br><span class="muted" style="font-size:12px">fortune ' + j.fortune + ' $ · ' + j.titres + ' titres</span></span></div>';
+    }).join('') + '</div>' + (D.online ? '<button class="btn w" style="margin-top:16px" data-go="quitter">Quitter la partie</button>' : '');
   }
 
   function journalView() {
@@ -486,7 +551,8 @@
     var me2 = d.moi;
     root.innerHTML = '<div class="join"><img class="logo" src="' + esc(C.logo) + '" alt="logiPOLY"><div class="card" style="text-align:center"><h1 style="font-size:22px">Partie terminée</h1><p class="muted">' + esc(d.partie.nom) + ' · plateau ' + d.partie.plateau + '</p></div>' +
       '<div class="plist rank">' + d.classement.map(function (r) { return '<div class="prow' + (r.id === me2 ? ' cur' : '') + (r.elim ? ' out' : '') + '"><span class="nm">' + esc(r.prenom) + '<small>argent ' + r.argent + ' $ · titres ' + r.titres + ' $</small></span><span class="money">' + r.fortune + ' $</span></div>'; }).join('') + '</div>' +
-      (d.pdf ? '<a class="btn y w" href="' + esc(d.pdf) + '" target="_blank" rel="noopener">Télécharger le PDF des questions</a><p class="muted" style="text-align:center">Toutes les questions de la partie, avec les réponses : garde-le pour réviser.</p>' : '') + '</div>';
+      (d.pdf ? '<a class="btn y w" href="' + esc(d.pdf) + '" target="_blank" rel="noopener">Télécharger le PDF des questions</a><p class="muted" style="text-align:center">Toutes les questions de la partie, avec les réponses : garde-le pour réviser.</p>' : '') +
+      (d.partie.online ? '<button class="btn q w" data-go="accueil">Rejouer</button>' : '') + '</div>';
   }
 
   /* ---------------- Minuteries ---------------- */
@@ -495,6 +561,7 @@
 
   function tickTimers() {
     document.querySelectorAll('[data-until]').forEach(function (el) { el.textContent = Math.max(0, Math.ceil(+el.getAttribute('data-until') - now())); });
+    document.querySelectorAll('[data-mmss]').forEach(function (el) { var s = Math.max(0, Math.round(+el.getAttribute('data-mmss') - now())); el.textContent = Math.floor(s / 60) + ' min ' + ('0' + (s % 60)).slice(-2); });
   }
   setInterval(tickTimers, 500);
 
@@ -502,10 +569,18 @@
 
   document.addEventListener('submit', function (e) {
     e.preventDefault();
+    if (e.target.id === 'f-creer') {
+      var solo = e.target.getAttribute('data-solo') === '1', col = e.target.querySelector('input[name="couleur"]:checked'), ordis = +document.getElementById('ordis').value;
+      var body = { pseudo: document.getElementById('pseudo').value, couleur: col ? col.value : '', duree: +document.getElementById('duree').value, ordis: ordis, places: solo ? 1 + ordis : +document.getElementById('places').value, niveau: document.getElementById('niveau').value, dev: DEV };
+      S.pseudo = body.pseudo; lastCreer = body;
+      api('creer', body).then(function (r) { S = { code: r.code, jeton: r.jeton, pseudo: body.pseudo }; save(); cases = null; S.intro = 1; poll(true); })
+        .catch(function (er) { viewCreer(solo, er.message); });
+      return;
+    }
     if (e.target.id === 'f-join') join(document.getElementById('code').value);
     if (e.target.id === 'f-reg') {
       var c = e.target.querySelector('input[name="couleur"]:checked');
-      api('register', { code: S.code, prenom: document.getElementById('prenom').value, couleur: c ? c.value : '' })
+      api('register', { code: S.code, prenom: document.getElementById('prenom').value, couleur: c ? c.value : '', dev: DEV })
         .then(function (r) { S.jeton = r.jeton; save(); cases = null; S.intro = 1; poll(true); })
         .catch(function (er) { viewRegister(root._join, er.message); });
     }
@@ -517,7 +592,14 @@
     if (t.dataset.introdone) { try { localStorage.setItem(introKey(), '1'); } catch (er) {} }
     if (t.dataset.intro !== undefined) { introSheet(+t.dataset.intro); return; }
     if (t.hasAttribute('data-close')) { closeSheet(); return; }
-    if (t.dataset.go === 'join') { S = {}; save(); viewJoin(); return; }
+    if (t.dataset.go === 'join') { S = { pseudo: S.pseudo }; save(); viewJoin(); return; }
+    if (t.dataset.go === 'salle') { viewSalle(); return; }
+    if (t.dataset.go === 'creer') { viewCreer(false); return; }
+    if (t.dataset.go === 'ordi') { if (!salleData) { api('salle', { dev: DEV }).then(function (d) { salleData = d; viewCreer(true); }).catch(function (er) { toast(er.message); }); } else viewCreer(true); return; }
+    if (t.dataset.go === 'reprendre') { poll(true); return; }
+    if (t.dataset.go === 'quitter') { quitOnline(); return; }
+    if (t.dataset.go === 'accueil') { S = { pseudo: S.pseudo }; save(); D = null; cases = null; viewJoin(); return; }
+    if (t.dataset.joincode) { S.code = t.dataset.joincode; save(); api('join', { code: t.dataset.joincode }).then(function (j) { viewRegister(j); }).catch(function (er) { viewSalle(er.message); }); return; }
     if (t.dataset.reclaim) { api('reclaim', { code: S.code, joueur: +t.dataset.reclaim }).then(function (r) { S.jeton = r.jeton; save(); cases = null; poll(true); }).catch(function (er) { toast(er.message); }); return; }
     if (t.dataset.tab) { tab = t.dataset.tab; sig = ''; boardSig = ''; render(); window.scrollTo(0, 0); return; }
     if (t.dataset.big === '1') { openBig(); return; }
