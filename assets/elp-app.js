@@ -225,7 +225,7 @@
         if (p.j !== id) return '<h2>' + nm(p.j) + ' est sur ' + esc(c.nom) + '</h2><p>Achète-t-il pour ' + c.prix + ' $ ?</p>';
         var codes = D.moi.cartes;
         var liq = codes.some(function (k) { return k.kind === 'liquidation'; }), rem = codes.some(function (k) { return k.kind === 'remise'; });
-        return '<h2>' + esc(c.nom) + ' est libre</h2><p>Prix : <b>' + c.prix + ' $</b> · frais logistiques : ' + c.frais + ' $' + (c.kind === 'service' ? ' (barème des services)' : '') + '.</p>' +
+        return '<h2>' + esc(c.nom) + ' est libre</h2><p>Prix : <b>' + c.prix + ' $</b> · frais logistiques : ' + (c.kind === 'service' ? '50 à 250 $ selon le nombre de services' : c.frais + ' $') + '.</p>' +
           '<button class="btn y w" data-act="acheter"' + (my.argent < c.prix ? ' disabled' : '') + '>Acheter pour ' + c.prix + ' $</button>' +
           (liq ? '<button class="btn q w" data-act="acheter" data-a=\'{"code":"liquidation"}\'>Liquidation de stock : ' + Math.ceil(c.prix / 2) + ' $</button>' : '') +
           (rem ? '<button class="btn q w" data-act="acheter" data-a=\'{"code":"remise"}\'>Remise fournisseur : ' + Math.max(0, c.prix - 100) + ' $</button>' : '') +
