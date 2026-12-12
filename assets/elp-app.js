@@ -151,7 +151,7 @@
     }
     var board = root.querySelector('.elp-board');
     var keepBoard = board && tab === 'plateau' && D.statut !== 'attente';
-    var bsig = JSON.stringify([D.props, cases && cases.length]);
+    var bsig = String(cases && cases.length);
     if (keepBoard && bsig === boardSig) {
       // On garde le plateau (les pions glissent) : on remplace le reste.
       var wrap = board.parentNode; wrap.removeChild(board);
@@ -162,7 +162,7 @@
       boardSig = bsig;
     }
     var bb = root.querySelector('.elp-board');
-    if (bb) { B.placePawns(bb, D, me()); var cc = bb.querySelector('.elp-center'); if (cc) cc.innerHTML = centre(); }
+    if (bb) { B.placePawns(bb, D, me()); B.showRoll(bb, D, rollLabel(), now()); }
     Object.keys(keep).forEach(function (k) { var el = root.querySelector('[data-keep="' + k + '"]'); if (el && keep[k] !== '') el.value = keep[k]; });
     var seen = false; try { seen = !!localStorage.getItem(introKey()); } catch (er) { seen = true; }
     if (!seen && !sheet && (D.statut === 'attente' || S.intro)) { S.intro = 0; introSheet(0); try { localStorage.setItem(introKey(), '1'); } catch (er) {} }
@@ -178,6 +178,11 @@
       (js.length >= 2 ? '<button class="btn y w" data-act="demarrer">Commencer la partie (' + js.length + ' joueurs)</button><p class="muted" style="text-align:center">Tout le monde est là ? Un seul joueur touche le bouton.</p>' : '<p class="muted" style="text-align:center">Il faut au moins 2 joueurs.</p>');
   }
 
+  function rollLabel() {
+    var ev = D.dernier;
+    return ev && ev.type === 'des' ? nm(ev.j) + ' : ' + (ev.des[0] + ev.des[1]) : '';
+  }
+
   function centre() {
     var ev = D.dernier, t = '';
     if (ev && ev.type === 'des') t = nm(ev.j) + ' : ' + (ev.des[0] + ev.des[1]);
@@ -188,7 +193,7 @@
   }
 
   function boardView() {
-    var h = '<div class="boardwrap">' + B.render(cases || [], D, { mode: 'phone', me: me(), services: C.services }) + '</div>';
+    var h = '<div class="boardwrap">' + B.render(cases || [], D, { mode: 'phone', me: me(), services: C.services, logo: C.logo }) + '</div>';
     h += '<div class="legend" aria-label="Les pions">' + D.joueurs.filter(function (j) { return !j.elim; }).map(function (j) {
       return '<button class="' + (j.id === D.tour ? 'cur' : '') + (j.id === me() ? ' me' : '') + '" data-pawn="' + j.pos + '" aria-label="' + esc(j.prenom) + ', case ' + esc((caseOf(j.pos) || {}).nom || '') + '"><span class="ini" style="background:' + j.couleur + '">' + esc(j.prenom.charAt(0).toUpperCase()) + '</span>' + esc(j.prenom) + (j.id === me() ? ' (toi)' : '') + ' <small>' + esc((caseOf(j.pos) || {}).nom || '') + '</small></button>';
     }).join('') + '</div>';
@@ -456,6 +461,8 @@
   }
 
   /* ---------------- Minuteries ---------------- */
+
+  setInterval(function () { var bb = root.querySelector('.elp-board'); if (bb && D) B.showRoll(bb, D, rollLabel(), now()); }, 1000);
 
   function tickTimers() {
     document.querySelectorAll('[data-until]').forEach(function (el) { el.textContent = Math.max(0, Math.ceil(+el.getAttribute('data-until') - now())); });

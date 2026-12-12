@@ -24,56 +24,27 @@ input:focus,select:focus{outline:3px solid var(--jaune);border-color:var(--anth)
 .money{font-family:var(--disp);font-weight:800}
 .neg{color:var(--ko)}
 
-/* ---------- Plateau ---------- */
-.elp-board{position:relative;font-family:Inter,system-ui,sans-serif;aspect-ratio:1;width:100%;background:var(--anth);border-radius:10px;container-type:inline-size;overflow:hidden;user-select:none}
-.elp-case{position:absolute;padding:0;border:0;margin:0;background:#fff;color:var(--ink);overflow:hidden;outline:1px solid var(--anth);outline-offset:-.5px}
-.elp-case:focus-visible{outline:3px solid var(--jaune);z-index:3}
-.elp-in{position:absolute;left:0;top:0;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;text-align:center;gap:2%}
-.elp-gauche .elp-in,.elp-droite .elp-in{width:50%;height:200%;left:25%;top:-50%}
-.elp-in .band{display:block;width:100%;height:20%;flex:none}
-.elp-haut .elp-in{flex-direction:column-reverse;justify-content:flex-start}
-.elp-haut .elp-in .own{bottom:auto;top:0}
-.elp-haut .elp-in .n{margin:0 0 .6cqw}
-.elp-haut .elp-in .pr{margin:1.7cqw 0 0}
-.elp-haut.elp-case.hypo .elp-in::after{inset:9% 0 20% 0}
-.elp-in .own{position:absolute;left:0;right:0;bottom:0;height:1.1cqw;display:block}
-.elp-in .n{font-family:var(--disp);font-weight:800;line-height:1.05;padding:0 4%;font-size:1.15cqw;margin-top:.6cqw;hyphens:auto;-webkit-hyphens:auto}
-.elp-in .lg{flex:1;display:flex;align-items:center;justify-content:center;width:100%;padding:0 8%}
-.elp-in .lg img{max-width:100%;max-height:70%;object-fit:contain}
-.elp-in .pr{font-weight:700;font-size:1.3cqw;margin-bottom:1.7cqw}
-.elp-in .elp-ic{width:3.2cqw;height:3.2cqw;margin:auto 0}
-.t-chance .elp-in,.t-battle .elp-in,.t-express{color:#fff}
-.t-chance .elp-in,.t-battle .elp-in,.t-taxe .elp-in{justify-content:space-around;padding:8% 0}
-.k-service{background:var(--anth)}
-.k-service .elp-in{color:#fff}
-.k-service .lg img{max-height:42%}
-.elp-case.hypo .elp-in::after{content:"";position:absolute;inset:20% 0 9% 0;background:repeating-linear-gradient(45deg,rgba(35,39,45,.0) 0 6px,rgba(35,39,45,.28) 6px 9px)}
-.elp-corner{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4%;font-family:var(--disp);font-weight:800;text-align:center;line-height:1.05;font-size:1.25cqw}
-.elp-corner .elp-ic{width:4.5cqw;height:4.5cqw}
-.elp-corner b{max-width:72%}
-.elp-corner .elp-go{font-size:4.6cqw;line-height:.9}
-.t-quarantaine .elp-corner,.t-express .elp-corner{color:#fff}
-.t-express .elp-corner{color:var(--jaune)}
-.elp-center{position:absolute;left:calc(200%/13);top:calc(200%/13);width:calc(900%/13);height:calc(900%/13);background:var(--fond);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.5cqw;padding:3cqw;text-align:center}
-.elp-center .logo{width:52%;max-width:420px}
-.elp-pawn{position:absolute;width:3.6cqw;height:3.6cqw;margin:-1.8cqw 0 0 -1.8cqw;padding:0;border-radius:50%;border:.5cqw solid #fff;box-shadow:0 .3cqw .8cqw rgba(0,0,0,.45);transition:left .6s ease,top .6s ease;z-index:4;color:#fff;font:800 1.9cqw/1 var(--disp);display:flex;align-items:center;justify-content:center;text-shadow:0 0 .4cqw rgba(0,0,0,.6);cursor:pointer}
-.elp-pawn:focus-visible{outline:.6cqw solid var(--jaune);z-index:6}
-.elp-phone .elp-pawn{width:5.4cqw;height:5.4cqw;margin:-2.7cqw 0 0 -2.7cqw;border-width:.6cqw;font-size:3cqw}
-.elp-phone .elp-pawn.me{border-color:var(--jaune);border-width:1cqw;z-index:5}
+/* ---------- Plateau (dessin du plateau imprimé, 2000 px mis à l'échelle) ---------- */
+.elp-board{position:relative;aspect-ratio:1;width:100%;border-radius:10px;overflow:hidden;background:var(--anth);user-select:none;-webkit-user-select:none}
+.elp-scale .elp-case{cursor:pointer;color:var(--ink)}
+.elp-scale .elp-case:focus-visible{outline:6px solid var(--jaune);outline-offset:-6px;z-index:3}
+.elp-case .own{position:absolute;left:0;right:0;bottom:0;height:30px;display:block}
+.elp-case .hyp{position:absolute;left:0;right:0;top:44px;bottom:30px;display:none;background:repeating-linear-gradient(45deg,rgba(35,39,45,0) 0 14px,rgba(35,39,45,.35) 14px 22px);pointer-events:none}
+.elp-pawn{position:absolute;width:72px;height:72px;margin:-36px 0 0 -36px;padding:0;border-radius:50%;border:9px solid #fff;box-shadow:0 6px 16px rgba(0,0,0,.45);transition:left .6s ease,top .6s ease;z-index:4;color:#fff;font:800 36px/1 "Archivo Expanded","Arial Black",sans-serif;display:flex;align-items:center;justify-content:center;text-shadow:0 0 6px rgba(0,0,0,.6);cursor:pointer}
+.elp-pawn:focus-visible{outline:10px solid var(--jaune);z-index:6}
 .elp-pawn.cur{animation:elp-pulse 1.4s infinite}
-.elp-pawn.me{border-color:var(--jaune)}
-@keyframes elp-pulse{0%,100%{box-shadow:0 0 0 0 rgba(255,229,0,.9)}50%{box-shadow:0 0 0 1.4cqw rgba(255,229,0,0)}}
-@media (prefers-reduced-motion:reduce){.elp-pawn{transition:none}.elp-pawn.cur{animation:none;outline:.5cqw solid var(--jaune)}}
-.elp-dice{display:flex;gap:2cqw}
-.elp-die{display:grid;grid-template-columns:repeat(3,1fr);gap:.5cqw;width:7cqw;height:7cqw;padding:1cqw;background:#fff;border:.4cqw solid var(--anth);border-radius:1.4cqw}
+.elp-pawn.me{border-color:var(--jaune);z-index:5}
+.elp-phone .elp-pawn{width:104px;height:104px;margin:-52px 0 0 -52px;border-width:12px;font-size:52px}
+.elp-phone .elp-pawn.me{border-width:16px}
+.elp-mini .elp-pawn{width:96px;height:96px;margin:-48px 0 0 -48px;border-width:12px;font-size:48px;pointer-events:none}
+@keyframes elp-pulse{0%,100%{box-shadow:0 0 0 0 rgba(255,229,0,.95)}50%{box-shadow:0 0 0 34px rgba(255,229,0,0)}}
+@media (prefers-reduced-motion:reduce){.elp-pawn{transition:none}.elp-pawn.cur{animation:none;outline:10px solid var(--jaune)}}
+.elp-roll{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:7;display:flex;flex-direction:column;align-items:center;gap:26px;padding:44px 70px;border-radius:44px;background:rgba(35,39,45,.92);color:#fff;font:800 64px/1.1 "Archivo Expanded","Arial Black",sans-serif;pointer-events:none;text-align:center}
+.elp-roll[hidden]{display:none}
+.elp-dice{display:flex;gap:28px}
+.elp-die{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;width:150px;height:150px;padding:20px;background:#fff;border:8px solid var(--anth);border-radius:28px}
 .elp-die i{border-radius:50%}
 .elp-die i.on{background:var(--anth)}
-/* Téléphone : pas de texte dans les cases (trop petit) ; logo et couleur seulement. */
-.elp-phone .elp-in .n,.elp-phone .elp-in .pr{display:none}
-.elp-phone .elp-in .lg{padding:0 6%}
-.elp-phone .elp-corner b:not(.elp-go){display:none}
-.elp-mini .elp-in .n,.elp-mini .elp-in .pr,.elp-mini .elp-corner b:not(.elp-go){display:none}
-.elp-mini .elp-pawn{width:4.6cqw;height:4.6cqw;margin:-2.3cqw 0 0 -2.3cqw;border-width:.7cqw;font-size:2.4cqw;pointer-events:none}
 
 /* ---------- Appli téléphone ---------- */
 .elp-app #elp{max-width:560px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column}

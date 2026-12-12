@@ -72,16 +72,15 @@
   }
 
   function boardFor(pl, mode) {
-    var key = pl.id + mode, bsig = JSON.stringify(pl.props);
+    var key = pl.id + mode, bsig = String((cases || []).length);
     var el = boards[key];
     if (!el || boardSigs[key] !== bsig) {
       var tmp = document.createElement('div');
-      tmp.innerHTML = B.render(cases || [], pl, { mode: mode, services: C.services });
+      tmp.innerHTML = B.render(cases || [], pl, { mode: mode, services: C.services, logo: C.logo });
       el = tmp.firstChild; boards[key] = el; boardSigs[key] = bsig;
     }
     B.placePawns(el, pl, 0);
-    var c = el.querySelector('.elp-center');
-    c.innerHTML = '<img class="logo" src="' + esc(C.logo) + '" alt="logiPOLY">' + B.dice(pl.des) + '<div class="ev">' + evText(pl) + '</div>';
+    B.showRoll(el, pl, evText(pl), now());
     return el;
   }
 
@@ -101,7 +100,7 @@
     root.innerHTML = h;
     root.querySelectorAll('[data-board]').forEach(function (ph) {
       var pl = plateau(+ph.getAttribute('data-board'));
-      if (pl && !pl.fin) ph.appendChild(boardFor(pl, ph.getAttribute('data-mode')));
+      if (pl && !pl.fin) { var el = boardFor(pl, ph.getAttribute('data-mode')); ph.appendChild(el); B.placePawns(el, pl, 0); }
     });
     tickTimers();
   }
@@ -149,6 +148,7 @@
     document.querySelectorAll('[data-until]').forEach(function (el) { el.textContent = Math.max(0, Math.ceil(+el.getAttribute('data-until') - now())); });
   }
   setInterval(tickTimers, 500);
+  setInterval(function () { if (!D) return; document.querySelectorAll('[data-board]').forEach(function (ph) { var pl = plateau(+ph.getAttribute('data-board')), b = ph.querySelector('.elp-board'); if (pl && b) B.showRoll(b, pl, evText(pl), now()); }); }, 1000);
 
   document.addEventListener('click', function (e) {
     var t = e.target.closest('[data-view],[data-op],[data-end]');
