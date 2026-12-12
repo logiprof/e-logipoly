@@ -189,6 +189,9 @@
 
   function boardView() {
     var h = '<div class="boardwrap">' + B.render(cases || [], D, { mode: 'phone', me: me(), services: C.services }) + '</div>';
+    h += '<div class="legend" aria-label="Les pions">' + D.joueurs.filter(function (j) { return !j.elim; }).map(function (j) {
+      return '<button class="' + (j.id === D.tour ? 'cur' : '') + (j.id === me() ? ' me' : '') + '" data-pawn="' + j.pos + '" aria-label="' + esc(j.prenom) + ', case ' + esc((caseOf(j.pos) || {}).nom || '') + '"><span class="ini" style="background:' + j.couleur + '">' + esc(j.prenom.charAt(0).toUpperCase()) + '</span>' + esc(j.prenom) + (j.id === me() ? ' (toi)' : '') + ' <small>' + esc((caseOf(j.pos) || {}).nom || '') + '</small></button>';
+    }).join('') + '</div>';
     h += offresBanner();
     h += '<section class="turn' + (D.tour === me() ? ' mine' : '') + '" aria-live="polite">' + panel() + ruleBox(RU.forState(D, me(), cases)) + '</section>';
     var bf = (D.effets || []).filter(function (e) { return e.type === 'black_friday'; });
@@ -418,6 +421,15 @@
     openSheet('<h2>Hotline logistique</h2><p>Qui t’aide ? Il voit la question sur son téléphone. Si ta réponse est juste, tu lui verses 50 $.</p><div class="opts">' + others.map(function (j) { return '<button class="btn" data-act="code" data-a=\'{"kind":"hotline","aide":' + j.id + '}\'>' + esc(j.prenom) + '</button>'; }).join('') + '</div>');
   }
 
+  /** Pions sur une case : prénom, argent, état. */
+  function pawnSheet(pos) {
+    var c = cases[pos], js = D.joueurs.filter(function (j) { return !j.elim && j.pos === pos; });
+    var h = '<h2>' + esc(c.nom) + '</h2><p class="muted" style="margin-top:0">' + (js.length > 1 ? js.length + ' pions sur cette case' : 'Pion sur cette case') + '</p><div class="plist">' + js.map(function (j) {
+      return '<div class="prow' + (j.id === D.tour ? ' cur' : '') + '"><span class="ini" style="display:inline-block;width:32px;height:32px;border-radius:50%;background:' + j.couleur + ';color:#fff;font:800 15px/32px var(--disp);text-align:center">' + esc(j.prenom.charAt(0).toUpperCase()) + '</span><span class="nm">' + esc(j.prenom) + (j.id === me() ? ' (toi)' : '') + '<small>' + (j.id === D.tour ? 'C’est son tour' : '') + (j.qin ? ' · en quarantaine' : '') + (j.skip ? ' · passe son prochain tour' : '') + '</small></span><span class="money">' + j.argent + ' $</span></div>';
+    }).join('') + '</div>';
+    openSheet(h + '<div class="row" style="margin-top:12px"><button class="btn" data-case="' + pos + '">Voir la case</button><button class="btn y" data-close>Fermer</button></div>');
+  }
+
   function caseSheet(i) {
     var c = cases[i], pr = (D.props || {})[i], o = pr ? P(pr.o) : null;
     var h = '<h2>' + esc(c.nom) + '</h2>';
@@ -472,6 +484,7 @@
     if (t.dataset.go === 'join') { S = {}; save(); viewJoin(); return; }
     if (t.dataset.reclaim) { api('reclaim', { code: S.code, joueur: +t.dataset.reclaim }).then(function (r) { S.jeton = r.jeton; save(); cases = null; poll(true); }).catch(function (er) { toast(er.message); }); return; }
     if (t.dataset.tab) { tab = t.dataset.tab; sig = ''; boardSig = ''; render(); window.scrollTo(0, 0); return; }
+    if (t.dataset.pawn !== undefined && cases) { pawnSheet(+t.dataset.pawn); return; }
     if (t.dataset.case !== undefined && cases) { caseSheet(+t.dataset.case); return; }
     if (t.dataset.sheet === 'q') { closeSheet(); questionSheet(); return; }
     if (t.dataset.sheet === 'choix') { choixSheet(); return; }

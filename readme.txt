@@ -4,7 +4,7 @@ Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 8.1
 Requires Plugins: logipoly
-Stable tag: 1.1.0
+Stable tag: 1.2.0
 License: GPLv2 or later
 
 La version entièrement virtuelle de logiPOLY : plateau, dés, pions et argent sur le téléphone, et une vue beamer pour la classe.
@@ -23,6 +23,11 @@ e-logiPOLY s'appuie entièrement sur LogiPOLY (1.8.0 ou plus récent) : mêmes p
 * Fin de partie : classement par fortune (argent + titres au prix d'achat) et PDF des questions.
 
 == Changelog ==
+
+= 1.2.0 =
+* Pions plus visibles sur le téléphone, avec l'initiale du prénom ; ton pion a un contour jaune, celui du joueur qui joue clignote. Plusieurs pions sur une case se placent côte à côte.
+* Toucher un pion montre qui est sur la case : prénom, argent, quarantaine, tour passé.
+* Sous le plateau, la liste des pions : prénom et case de chaque joueur (à toucher aussi).
 
 = 1.1.0 =
 * Les règles en 6 étapes au départ : affichées sur le téléphone après l'inscription (Précédent / Suivant / Passer), revoir à tout moment ; au beamer, elles défilent toutes seules tant qu'un plateau attend ses joueurs.

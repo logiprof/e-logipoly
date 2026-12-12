@@ -103,14 +103,21 @@
     Object.keys(byCase).forEach(function (pos) {
       var list = byCase[pos], c = center(+pos);
       list.forEach(function (j, k) {
-        var n = list.length, dx = n > 1 ? ((k % 3) - (Math.min(n, 3) - 1) / 2) * 0.34 : 0, dy = n > 3 ? (k < 3 ? -0.24 : 0.24) : 0;
+        // Plusieurs pions : répartis le long de la case (3 rangs, 2 colonnes au-delà de 3 pions).
+        var g = geo(+pos), n = list.length, along = n === 1 ? 0 : ((k % 3) - (Math.min(n, 3) - 1) / 2) * 0.6, across = n > 3 ? (k < 3 ? -0.24 : 0.24) : 0;
+        var vertical = g.h > g.w || g.side === 'coin';
+        var dx = vertical ? across : along, dy = vertical ? along : across;
         var el = board.querySelector('.elp-pawn[data-j="' + j.id + '"]');
         if (!el) {
-          el = document.createElement('span');
+          el = document.createElement('button');
+          el.type = 'button';
           el.className = 'elp-pawn';
           el.setAttribute('data-j', j.id);
           board.appendChild(el);
         }
+        el.setAttribute('data-pawn', pos);
+        el.textContent = String(j.prenom || '?').charAt(0).toUpperCase();
+        el.setAttribute('aria-label', 'Pion de ' + j.prenom + (j.id === me ? ' (toi)' : ''));
         el.style.left = ((c.x + dx) / 13 * 100) + '%';
         el.style.top = ((c.y + dy) / 13 * 100) + '%';
         el.style.background = j.couleur;
