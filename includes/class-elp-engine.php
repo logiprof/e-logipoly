@@ -514,7 +514,7 @@ class ELP_Engine {
 	/* ============================================================ Questions */
 
 	/**
-	 * Tire une question (LogiPOLY : sans répétition sur le plateau, statistiques LogiBanque).
+	 * Tire une question (LogiPOLY : sans répétition sur le plateau, statistiques LogiQ).
 	 *
 	 * @param int   $qui     joueur qui répond.
 	 * @param array $ctx     ce qui se passe après le verdict.
@@ -523,10 +523,12 @@ class ELP_Engine {
 	public function ask( $qui, $ctx, $opts = array() ) {
 		$j   = $this->lp[ (int) $qui ] ?? null;
 		$qcm_only = ! empty( $this->s['qcm_only'] );
+		$choix    = $qcm_only || ! empty( $opts['duel'] );
+		// LogiQ 1.2.0 : le tirage ne prend que des questions à propositions ; les essais restent pour une banque plus ancienne.
 		$tries    = $qcm_only ? 12 : ( ! empty( $opts['duel'] ) ? 3 : 1 );
 		$r   = null;
 		for ( $k = 0; $k < $tries; $k++ ) {
-			$r = LP_Draw::question( $this->p, $j, 'quarantaine' === ( $ctx['k'] ?? '' ) ? 'quarantaine' : 'normal' );
+			$r = LP_Draw::question( $this->p, $j, 'quarantaine' === ( $ctx['k'] ?? '' ) ? 'quarantaine' : 'normal', $choix ? array( 'choix' => true ) : array() );
 			if ( is_wp_error( $r ) ) {
 				$this->log( $r->get_error_message() );
 				$this->s['p'] = null;
@@ -588,7 +590,7 @@ class ELP_Engine {
 		$wpdb->update( LP_DB::t( 'tirages' ), array( 'verdict' => 'annule' ), array( 'id' => (int) $tid ) );
 	}
 
-	/** Verdict d'une question : LogiPOLY (tirage, PDF, bilan) et statistiques communes de LogiBanque. */
+	/** Verdict d'une question : LogiPOLY (tirage, PDF, bilan) et statistiques communes de LogiQ. */
 	private function record( $q, $juste, $qui ) {
 		global $wpdb;
 		$wpdb->update( LP_DB::t( 'tirages' ), array( 'verdict' => $juste ? 'juste' : 'faux', 'joueur_id' => (int) $qui ), array( 'id' => (int) $q['tid'] ) );

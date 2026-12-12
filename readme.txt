@@ -4,14 +4,14 @@ Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 8.1
 Requires Plugins: logipoly
-Stable tag: 1.5.0
+Stable tag: 1.6.0
 License: GPLv2 or later
 
 La version entièrement virtuelle de logiPOLY : plateau, dés, pions et argent sur le téléphone, et une vue beamer pour la classe.
 
 == Description ==
 
-e-logiPOLY s'appuie entièrement sur LogiPOLY (1.8.0 ou plus récent) : mêmes parties, mêmes codes et fiches A4, mêmes cartes Question (LogiBanque), cartes Chance, titres de propriété et PDF des questions. L'enseignant choisit « e-logiPOLY » à la création d'une partie, dans l'espace enseignant de LogiPOLY.
+e-logiPOLY s'appuie entièrement sur LogiPOLY (1.9.1 ou plus récent) : mêmes parties, mêmes codes et fiches A4, mêmes cartes Question (LogiQ), cartes Chance, titres de propriété et PDF des questions. L'enseignant choisit « e-logiPOLY » à la création d'une partie, dans l'espace enseignant de LogiPOLY.
 
 * Chaque élève joue sur son téléphone : dés, pion, argent, titres, cartes.
 * Banque automatique : achats, enchères de 30 s, frais (groupe complet ×2, barème des services), taxes, hypothèques, cessions, faillite.
@@ -24,10 +24,15 @@ e-logiPOLY s'appuie entièrement sur LogiPOLY (1.8.0 ou plus récent) : mêmes p
 
 == Changelog ==
 
+= 1.6.0 =
+* La banque de questions s'appelle LogiQ (anciennement LogiBanque) dans tous les textes.
+* Parties en ligne et Battle : le tirage ne prend que des questions à propositions (QCM, vrai/faux), d'après le type gardé par LogiQ 1.2.0 ; plus d'essais successifs ni de questions annulées.
+* Nécessite LogiPOLY 1.9.1.
+
 = 1.5.0 =
 * Jeu en ligne : sur /e-logipoly/, « Jouer en ligne » ouvre une salle d'attente avec les parties qui attendent des joueurs, où qu'ils soient. On rejoint une partie d'un toucher, ou on crée la sienne (durée 20, 40 ou 60 minutes, 2 à 6 joueurs, 0 à 5 ordinateurs).
 * Contre l'ordinateur : 1 à 5 joueurs ordinateur, niveau facile (environ 40 % de bonnes réponses), moyen (65 %) ou expert (85 %). Ils achètent, misent, répondent et jouent leurs cartes seuls.
-* En ligne : pseudo filtré (mots grossiers, numéros, noms complets refusés), aucune messagerie, une partie en ligne à la fois par téléphone, au plus 10 parties ouvertes. Questions à choix seulement (toute la banque LogiBanque), corrigées automatiquement.
+* En ligne : pseudo filtré (mots grossiers, numéros, noms complets refusés), aucune messagerie, une partie en ligne à la fois par téléphone, au plus 10 parties ouvertes. Questions à choix seulement (toute la banque LogiQ), corrigées automatiquement.
 * Fin automatique au temps choisi, avec classement et PDF des questions. Un joueur absent plus de 3 minutes est remplacé par l'ordinateur ; « Quitter la partie » libère la place ou la laisse à l'ordinateur.
 * Page d'administration « e-logiPOLY en ligne » (menu LogiPOLY) : liste des parties en ligne, joueurs, état, et bouton Fermer.
 * Les règles s'adaptent au jeu en ligne (réponses, absence, fin, joueurs ordinateur).
