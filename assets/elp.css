@@ -32,6 +32,9 @@ input:focus,select:focus{outline:3px solid var(--jaune);border-color:var(--anth)
 .elp-case .hyp{position:absolute;left:0;right:0;top:44px;bottom:30px;display:none;background:repeating-linear-gradient(45deg,rgba(35,39,45,0) 0 14px,rgba(35,39,45,.35) 14px 22px);pointer-events:none}
 .elp-pawn{position:absolute;width:72px;height:72px;margin:-36px 0 0 -36px;padding:0;border-radius:50%;border:9px solid #fff;box-shadow:0 6px 16px rgba(0,0,0,.45);transition:left .6s ease,top .6s ease;z-index:4;color:#fff;font:800 36px/1 "Archivo Expanded","Arial Black",sans-serif;display:flex;align-items:center;justify-content:center;text-shadow:0 0 6px rgba(0,0,0,.6);cursor:pointer}
 .elp-pawn:focus-visible{outline:10px solid var(--jaune);z-index:6}
+.elp-pawn.walk{transition:left .22s ease-in-out,top .22s ease-in-out;z-index:8}
+.elp-pawn.hop{animation:elp-hop .23s ease-out}
+@keyframes elp-hop{0%{transform:scale(1)}45%{transform:scale(1.35) translateY(-14px)}100%{transform:scale(1)}}
 .elp-pawn.cur{animation:elp-pulse 1.4s infinite}
 .elp-pawn.me{border-color:var(--jaune);z-index:5}
 .elp-phone .elp-pawn{width:104px;height:104px;margin:-52px 0 0 -52px;border-width:12px;font-size:52px}
@@ -192,3 +195,12 @@ details.rule p{margin:10px 0;font-size:14px}
 .brule p{margin:4px 0;font-size:17px;color:#E3E5E8}
 .brule b{color:var(--jaune)}
 .mosaic .brules{grid-column:1/-1}
+
+/* Plateau en grand */
+.boardtools{display:flex;justify-content:flex-end;margin:8px 0 0}
+.bigview{position:fixed;inset:0;z-index:40;background:#16191D;display:flex;flex-direction:column}
+.bigbar{display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 8px) 10px 8px;color:#fff}
+.bigbar b{flex:1;font-family:var(--disp);font-size:15px}
+.bigbar .btn{min-height:42px;padding:6px 14px;background:#fff}
+.bigscroll{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;display:flex}
+.bigscroll .bigin{flex:none;margin:auto;padding:6px}

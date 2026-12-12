@@ -4,7 +4,7 @@ Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 8.1
 Requires Plugins: logipoly
-Stable tag: 1.3.0
+Stable tag: 1.4.0
 License: GPLv2 or later
 
 La version entièrement virtuelle de logiPOLY : plateau, dés, pions et argent sur le téléphone, et une vue beamer pour la classe.
@@ -23,6 +23,10 @@ e-logiPOLY s'appuie entièrement sur LogiPOLY (1.8.0 ou plus récent) : mêmes p
 * Fin de partie : classement par fortune (argent + titres au prix d'achat) et PDF des questions.
 
 == Changelog ==
+
+= 1.4.0 =
+* Animation du pion : il avance case par case (petit saut à chaque case) jusqu'à sa case, et recule de la même façon (cartes Marche arrière, Erreur d'aiguillage, Chariot fou). Les sauts directs (Va à…, quarantaine, Livraison express) glissent. Sur les téléphones et au beamer ; désactivée si le téléphone demande moins d'animations.
+* « Voir le plateau en grand » : le plateau en plein écran, avec zoom + / − et défilement ; les pions bougent aussi en direct, et on peut toucher les cases et les pions.
 
 = 1.3.0 =
 * Le plateau à l'écran (téléphones et beamer) reprend le dessin du plateau imprimé : mêmes cases (bandeau de couleur et symbole du groupe, nom, logo, prix), mêmes coins, centre « entrepôt vu de dessus » avec le logo, « Apprends en t'amusant » et « Un jeu de Carlos Fontes ».

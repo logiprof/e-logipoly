@@ -162,7 +162,39 @@
     });
   }
 
-  /** Pions : ils glissent jusqu'à leur nouvelle case. */
+  /**
+   * Déplacement d'un pion : case par case quand il avance (jusqu'à 12 cases) ou recule (jusqu'à 4 cases),
+   * sinon il glisse directement (carte « Va à… », quarantaine, livraison express).
+   */
+  var STEP_MS = 230;
+  function move(el, to, x, y) {
+    var from = el.getAttribute('data-at');
+    if (el._target === x + ',' + y) return;          // déjà en route vers cette place
+    el._target = x + ',' + y;
+    if (el._timer) { clearTimeout(el._timer); el._timer = null; }
+    el.setAttribute('data-at', to);
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (from === null || from === '' || reduce) { el.style.left = x + 'px'; el.style.top = y + 'px'; return; }
+    from = +from;
+    var fwd = (to - from + 40) % 40, back = (from - to + 40) % 40, path = [];
+    if (fwd >= 1 && fwd <= 12) for (var k = 1; k < fwd; k++) path.push((from + k) % 40);
+    else if (back >= 1 && back <= 4) for (var b = 1; b < back; b++) path.push((from - b + 40) % 40);
+    el.classList.add('walk');
+    (function step(i) {
+      if (i < path.length) {
+        var c = center(path[i]);
+        el.style.left = c.x + 'px'; el.style.top = c.y + 'px';
+        el.classList.remove('hop'); void el.offsetWidth; el.classList.add('hop');
+        el._timer = setTimeout(function () { step(i + 1); }, STEP_MS);
+      } else {
+        el.style.left = x + 'px'; el.style.top = y + 'px';
+        el.classList.remove('hop'); void el.offsetWidth; el.classList.add('hop');
+        el._timer = setTimeout(function () { el.classList.remove('walk', 'hop'); el._timer = null; }, STEP_MS + 100);
+      }
+    })(0);
+  }
+
+  /** Pions : ils avancent jusqu'à leur nouvelle case. */
   function placePawns(board, st, me) {
     if (!board) return;
     paint(board, st);
@@ -185,8 +217,7 @@
         el.setAttribute('data-pawn', pos);
         el.textContent = String(j.prenom || '?').charAt(0).toUpperCase();
         el.setAttribute('aria-label', 'Pion de ' + j.prenom + (j.id === me ? ' (toi)' : ''));
-        el.style.left = (c.x + dx) + 'px';
-        el.style.top = (c.y + dy) + 'px';
+        move(el, +pos, c.x + dx, c.y + dy);
         el.style.background = j.couleur;
         el.title = j.prenom;
         el.classList.toggle('cur', j.id === st.tour);

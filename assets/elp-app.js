@@ -163,6 +163,7 @@
     }
     var bb = root.querySelector('.elp-board');
     if (bb) { B.placePawns(bb, D, me()); B.showRoll(bb, D, rollLabel(), now()); }
+    if (big) updateBig();
     Object.keys(keep).forEach(function (k) { var el = root.querySelector('[data-keep="' + k + '"]'); if (el && keep[k] !== '') el.value = keep[k]; });
     var seen = false; try { seen = !!localStorage.getItem(introKey()); } catch (er) { seen = true; }
     if (!seen && !sheet && (D.statut === 'attente' || S.intro)) { S.intro = 0; introSheet(0); try { localStorage.setItem(introKey(), '1'); } catch (er) {} }
@@ -177,6 +178,33 @@
       '<button class="btn q w" data-intro="0" style="margin-bottom:10px">Les règles en 6 étapes</button>' +
       (js.length >= 2 ? '<button class="btn y w" data-act="demarrer">Commencer la partie (' + js.length + ' joueurs)</button><p class="muted" style="text-align:center">Tout le monde est là ? Un seul joueur touche le bouton.</p>' : '<p class="muted" style="text-align:center">Il faut au moins 2 joueurs.</p>');
   }
+
+  /* ---------------- Plateau en grand (zoom 1×, 1,6×, 2,5×) ---------------- */
+  var big = null, bigZoom = 1;
+  function openBig() {
+    if (big) return;
+    big = document.createElement('div');
+    big.className = 'bigview'; big.setAttribute('role', 'dialog'); big.setAttribute('aria-modal', 'true'); big.setAttribute('aria-label', 'Le plateau en grand');
+    big.innerHTML = '<div class="bigbar"><b>Le plateau</b><button class="btn sm" data-zoom="-1" aria-label="Zoom arrière">−</button><button class="btn sm" data-zoom="1" aria-label="Zoom avant">+</button><button class="btn sm y" data-big="0">Fermer</button></div><div class="bigscroll"><div class="bigin">' + B.render(cases || [], D, { mode: 'beamer', services: C.services, logo: C.logo }) + '</div></div>';
+    document.body.appendChild(big);
+    document.body.style.overflow = 'hidden';
+    bigZoom = 1; sizeBig(); updateBig();
+    big.querySelector('[data-big="0"]').focus();
+  }
+  function closeBig() { if (big) { big.remove(); big = null; document.body.style.overflow = ''; } }
+  function sizeBig() {
+    if (!big) return;
+    var sc = big.querySelector('.bigscroll'), side = Math.min(sc.clientWidth, sc.clientHeight) - 12;
+    var inn = big.querySelector('.bigin'); inn.style.width = (side * bigZoom) + 'px';
+    var bd = big.querySelector('.elp-board'); B.fit(bd); B.placePawns(bd, D, me());
+    sc.scrollLeft = (sc.scrollWidth - sc.clientWidth) / 2; sc.scrollTop = (sc.scrollHeight - sc.clientHeight) / 2;
+  }
+  function updateBig() {
+    var bd = big && big.querySelector('.elp-board');
+    if (bd) { B.placePawns(bd, D, me()); B.showRoll(bd, D, rollLabel(), now()); }
+  }
+  window.addEventListener('resize', function () { if (big) sizeBig(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && big && !sheet) closeBig(); });
 
   function rollLabel() {
     var ev = D.dernier;
@@ -194,6 +222,7 @@
 
   function boardView() {
     var h = '<div class="boardwrap">' + B.render(cases || [], D, { mode: 'phone', me: me(), services: C.services, logo: C.logo }) + '</div>';
+    h += '<div class="boardtools"><button class="btn sm" data-big="1">Voir le plateau en grand</button></div>';
     h += '<div class="legend" aria-label="Les pions">' + D.joueurs.filter(function (j) { return !j.elim; }).map(function (j) {
       return '<button class="' + (j.id === D.tour ? 'cur' : '') + (j.id === me() ? ' me' : '') + '" data-pawn="' + j.pos + '" aria-label="' + esc(j.prenom) + ', case ' + esc((caseOf(j.pos) || {}).nom || '') + '"><span class="ini" style="background:' + j.couleur + '">' + esc(j.prenom.charAt(0).toUpperCase()) + '</span>' + esc(j.prenom) + (j.id === me() ? ' (toi)' : '') + ' <small>' + esc((caseOf(j.pos) || {}).nom || '') + '</small></button>';
     }).join('') + '</div>';
@@ -462,7 +491,7 @@
 
   /* ---------------- Minuteries ---------------- */
 
-  setInterval(function () { var bb = root.querySelector('.elp-board'); if (bb && D) B.showRoll(bb, D, rollLabel(), now()); }, 1000);
+  setInterval(function () { var bb = root.querySelector('.elp-board'); if (bb && D) B.showRoll(bb, D, rollLabel(), now()); if (big && D) updateBig(); }, 1000);
 
   function tickTimers() {
     document.querySelectorAll('[data-until]').forEach(function (el) { el.textContent = Math.max(0, Math.ceil(+el.getAttribute('data-until') - now())); });
@@ -491,6 +520,9 @@
     if (t.dataset.go === 'join') { S = {}; save(); viewJoin(); return; }
     if (t.dataset.reclaim) { api('reclaim', { code: S.code, joueur: +t.dataset.reclaim }).then(function (r) { S.jeton = r.jeton; save(); cases = null; poll(true); }).catch(function (er) { toast(er.message); }); return; }
     if (t.dataset.tab) { tab = t.dataset.tab; sig = ''; boardSig = ''; render(); window.scrollTo(0, 0); return; }
+    if (t.dataset.big === '1') { openBig(); return; }
+    if (t.dataset.big === '0') { closeBig(); return; }
+    if (t.dataset.zoom) { bigZoom = Math.max(1, Math.min(2.5, bigZoom + (+t.dataset.zoom) * 0.75)); sizeBig(); return; }
     if (t.dataset.pawn !== undefined && cases) { pawnSheet(+t.dataset.pawn); return; }
     if (t.dataset.case !== undefined && cases) { caseSheet(+t.dataset.case); return; }
     if (t.dataset.sheet === 'q') { closeSheet(); questionSheet(); return; }
