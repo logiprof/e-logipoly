@@ -11,6 +11,7 @@
     loyer: ['Chez un concurrent', 'Sur l’entreprise d’un concurrent, tu tires une Carte Question. Réponse juste : tu ne paies rien. Réponse fausse : tu paies au propriétaire les frais logistiques de son titre.'],
     proprio: ['Le propriétaire répond', 'Pendant 5 secondes avant la question, le propriétaire peut toucher « Je réponds à sa place ». S’il répond juste, le visiteur lui paie ses frais. S’il se trompe, il verse 100 $ au visiteur.'],
     reponse: ['Répondre', 'Propositions affichées : touche ta réponse, l’appli corrige tout de suite. Sans propositions : réponds à voix haute, puis touche « J’ai répondu » ; les autres joueurs votent. Chrono écoulé sans réponse : faux.'],
+    correction: ['La correction', 'Après chaque question, la correction s’affiche sur tous les téléphones et au beamer : la question, la bonne réponse en vert et l’explication. Le jeu reprend après 15 s, ou dès que tout le monde a touché « J’ai vu ».'],
     vote: ['Le vote', 'Regarde la réponse attendue et dis si la réponse donnée à voix haute était juste. La majorité décide. En cas d’égalité ou sans vote, la réponse compte comme juste.'],
     service: ['Les services', 'Port maritime, Dédouanement, Terminal conteneurs, Centre courrier et Transbordement se paient sans question : 50 $ si le propriétaire en a 1, puis 100, 150, 200 et 250 $ s’il en a 2, 3, 4 ou 5.'],
     groupe: ['Le groupe complet', 'Un joueur qui possède toutes les entreprises d’une même couleur encaisse le double des frais sur chacune d’elles.'],

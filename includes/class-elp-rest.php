@@ -203,6 +203,9 @@ class ELP_Rest {
 			$cols[] = array( 'key' => $k, 'label' => $c['label'], 'hex' => $c['hex'] );
 		}
 		$out['couleurs'] = $cols;
+		if ( $req->get_param( 'catalogue' ) ) {
+			$out['catalogue'] = ELP_Online::catalogue();
+		}
 		return self::out( $out );
 	}
 
@@ -219,6 +222,7 @@ class ELP_Rest {
 				'places'  => $req->get_param( 'places' ),
 				'ordis'   => $req->get_param( 'ordis' ),
 				'niveau'  => $req->get_param( 'niveau' ),
+				'modules' => (array) $req->get_param( 'modules' ),
 				'dev'     => $req->get_param( 'dev' ),
 			)
 		);

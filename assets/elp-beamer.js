@@ -36,7 +36,7 @@
       if (d.cases) cases = d.cases;
       offset = d.now - Date.now() / 1000;
       D = d;
-      var s = JSON.stringify(d.plateaux.map(function (p) { var c = Object.assign({}, p); delete c.now; delete c.actif; return c; })) + view;
+      var s = JSON.stringify(d.plateaux.map(function (p) { var c = Object.assign({}, p); delete c.now; delete c.actif; return c; })) + view + JSON.stringify(d.plateaux.map(function (p) { return !!(p.corr && p.corr.fin > now()); }));
       if (s !== sig) { sig = s; render(); }
       setTimeout(poll, 2000);
     }).catch(function (e) {
@@ -46,7 +46,8 @@
   }
 
   function evText(pl) {
-    var ev = pl.dernier;
+    var ev = pl.dernier, c = pl.corr;
+    if (c && c.fin > now()) return 'Correction : ' + esc(((c.reponse || []).join(' / ')) || ((c.choix || []).filter(function (x) { return (c.bonnes || []).indexOf(x.lettre) >= 0; }).map(function (x) { return x.texte; }).join(' / ')));
     if (!ev) return pl.statut === 'attente' ? 'En attente des joueurs' : '';
     var n = function (id) { return esc(P(pl, id).prenom); };
     switch (ev.type) {
@@ -124,7 +125,16 @@
       h += introBox();
       h += '<div class="box"><h3>Rejoindre ce plateau</h3><p style="font-size:20px;margin:0">Code <span class="code" style="font-size:28px;font-family:var(--disp);font-weight:800;background:var(--jaune);color:var(--ink);padding:2px 12px;border-radius:8px">' + esc(pl.partie.code) + '</span></p><p class="muted">Scannez le QR code de la fiche, ou ouvrez ' + esc(C.app) + '</p></div>';
     }
-    if (p && p.type === 'question') {
+    var c = pl.corr;
+    if (c && c.fin > now()) {
+      var who = c.duel && c.duel.length > 1 ? 'Duel : ' + (c.juste ? n(c.j) + ' gagne' : 'personne n’a juste') : n(c.j) + (c.juste ? ' a répondu juste' : ' s’est trompé');
+      h += '<div class="bcorr' + (c.juste ? '' : ' ko') + '"><p style="margin:0;display:flex;justify-content:space-between;font-weight:800;font-size:20px"><span>Correction · ' + who + '</span><span class="timer" data-until="' + c.fin + '"></span></p>' +
+        (c.repere ? '<p class="muted" style="margin:4px 0 0">' + esc(c.repere) + (c.theme ? ' · ' + esc(c.theme) : '') + '</p>' : '') +
+        '<p class="qtext">' + esc(c.texte) + '</p>' +
+        ((c.choix || []).length ? '<div class="clist">' + c.choix.map(function (x) { var g = (c.bonnes || []).indexOf(x.lettre) >= 0, k = (c.choisis || []).indexOf(x.lettre) >= 0; return '<div class="cchoice' + (g ? ' good' : (k ? ' bad' : '')) + '"><b>' + esc(x.lettre) + '</b><span>' + esc(x.texte) + '</span>' + (g ? '<em>Bonne réponse</em>' : (k ? '<em>Choisie</em>' : '')) + '</div>'; }).join('') + '</div>' : '') +
+        ((c.reponse || []).length ? '<div class="answer"><b>Réponse attendue</b>' + c.reponse.map(esc).join('<br>') + '</div>' : '') +
+        (c.explication ? '<p class="expl" style="font-size:17px">' + esc(c.explication) + '</p>' : '') + '</div>';
+    } else if (p && p.type === 'question') {
       var q = p.q, who = p.duel && p.duel.length ? 'Duel : ' + p.duel.map(n).join(' contre ') : n(p.qui) + ' répond';
       h += '<div class="bq"><p style="margin:0 0 6px;display:flex;justify-content:space-between;font-weight:700"><span>' + who + (p.phase === 'vote' ? ' · vote des joueurs' : '') + '</span><span class="timer" data-until="' + p.fin + '"></span></p>' +
         (q.repere ? '<p class="muted" style="margin:0 0 6px;color:#CDEAEC">' + esc(q.repere) + (q.theme ? ' · ' + esc(q.theme) : '') + '</p>' : '') +

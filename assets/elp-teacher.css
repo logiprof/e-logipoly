@@ -1,0 +1,11 @@
+/* Espace enseignant e-logiPOLY (complète admin.css et teacher-front.css de LogiPOLY). */
+.elp-e{font-family:"Archivo Expanded",Inter,sans-serif;font-weight:800;font-size:13px;background:#FFE500;color:#1B1E22;border-radius:6px;padding:2px 8px;white-space:nowrap}
+.elp-table td{vertical-align:top}
+.elp-plat{display:inline-block;font-size:13px;line-height:1.7;white-space:nowrap}
+.elp-plat code{font-weight:700;background:#FFE500;color:#1B1E22;border-radius:5px;padding:1px 6px}
+.elp-guide ol,.elp-guide ul{padding-left:20px;line-height:1.55}
+.elp-guide li{margin:0 0 8px}
+.elp-wrap .lp-row-actions form{margin:0}
+.elp-wrap .lp-nav{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 14px}
+.elp-wrap .lp-nav a{padding:7px 14px;border-radius:999px;text-decoration:none;color:#1B1E22;background:#ECEAE4;font-weight:600;font-size:13px}
+.elp-wrap .lp-nav a[aria-current="page"]{background:#23272D;color:#FFE500}

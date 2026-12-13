@@ -74,7 +74,7 @@
     stopPoll();
     clearTimeout(salleT);
     api('salle', { dev: DEV }).then(function (d) {
-      salleData = d;
+      salleData = Object.assign({}, d, { catalogue: (salleData || {}).catalogue });
       var h = '<div class="join"><img class="logo" src="' + esc(C.logo) + '" alt="logiPOLY"><h1 style="text-align:center;font-size:22px">Jouer en ligne</h1>' +
         '<p class="muted" style="text-align:center;margin:0">Rejoins une partie qui attend des joueurs, ou crée la tienne. Pas de messagerie : seulement le jeu.</p>';
       if (err) h += '<p class="err" role="alert">' + esc(err) + '</p>';
@@ -84,7 +84,7 @@
       h += '<div class="list">' + d.attente.map(function (g) {
         var hum = g.joueurs.filter(function (j) { return !j.bot; }).length, bots = g.joueurs.length - hum;
         return '<div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><h3 style="font-size:16px">' + esc(g.nom) + '</h3><span class="pill">' + g.joueurs.length + ' / ' + g.places + '</span></div>' +
-          '<p class="muted" style="margin:6px 0">' + g.duree + ' min' + (bots ? ' · ' + bots + ' ordinateur' + (bots > 1 ? 's' : '') + ' (' + NIV[g.niveau] + ')' : '') + '</p>' +
+          '<p class="muted" style="margin:6px 0">' + g.duree + ' min' + (bots ? ' · ' + bots + ' ordinateur' + (bots > 1 ? 's' : '') + ' (' + NIV[g.niveau] + ')' : '') + '<br>Modules : ' + esc(g.modules || 'Toute la banque') + '</p>' +
           '<div class="legend" style="margin:0 0 10px">' + g.joueurs.map(function (j) { return '<span class="pill" style="background:#fff;box-shadow:0 0 0 1px var(--ligne)"><span class="dot" style="background:' + j.couleur + '"></span> ' + esc(j.pseudo) + (j.bot ? ' · ordi' : '') + '</span>'; }).join('') + '</div>' +
           '<button class="btn y w" data-joincode="' + esc(g.code) + '">Rejoindre</button></div>';
       }).join('') + '</div>';
@@ -109,9 +109,46 @@
     if (!solo) h += '<label for="places"><b>Nombre de joueurs</b> <span class="muted">(toi compris)</span></label><select id="places">' + [2, 3, 4, 5, 6].map(function (n) { return '<option value="' + n + '"' + (n === +sel('places', 4) ? ' selected' : '') + '>' + n + ' joueurs</option>'; }).join('') + '</select>';
     h += '<label for="ordis"><b>Joueurs ordinateur</b></label><select id="ordis">' + (solo ? [1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5]).map(function (n) { return '<option value="' + n + '"' + (n === +sel('ordis', solo ? 2 : 0) ? ' selected' : '') + '>' + (n ? n + ' ordinateur' + (n > 1 ? 's' : '') : 'Aucun') + '</option>'; }).join('') + '</select>' +
       '<label for="niveau"><b>Niveau de l’ordinateur</b></label><select id="niveau">' + [['facile', 'Facile : environ 4 bonnes réponses sur 10'], ['moyen', 'Moyen : environ 6 à 7 sur 10'], ['expert', 'Expert : environ 8 à 9 sur 10']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === sel('niveau', 'moyen') ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+      modPicker(L.modules) +
       (solo ? '' : '<p class="muted" style="margin:0">La partie commence quand elle est complète, ou quand un joueur touche « Commencer ».</p>') +
       (err ? '<p class="err" role="alert">' + esc(err) + '</p>' : '') + '<button class="btn y w">' + (solo ? 'Commencer' : 'Créer la partie') + '</button></form><button class="btn" data-go="salle">Retour</button></div>';
     root.innerHTML = h;
+    modCount();
+  }
+
+  /* Choix des modules : toute la banque, ou une sélection par année (tronc commun, orientation). */
+  var YEARS = { '1': '1re année', '2': '2e année', '3': '3e année', x: 'Autres modules' };
+  function oriLabel(o) { return o === 'tc' ? 'Tronc commun' : (o ? 'Orientation ' + o.replace(/-/g, ' ') : 'Autres'); }
+  function modPicker(chosen) {
+    var cat = (salleData && salleData.catalogue) || [], all = !chosen || !chosen.length;
+    if (!cat.length) return '';
+    var h = '<fieldset class="mods"><legend><b>Modules des questions</b></legend>' +
+      '<label class="mradio"><input type="radio" name="mtous" value="1"' + (all ? ' checked' : '') + '> Toute la banque (' + cat.length + ' modules)</label>' +
+      '<label class="mradio"><input type="radio" name="mtous" value="0"' + (all ? '' : ' checked') + '> Choisir les modules</label><div id="mpick"' + (all ? ' hidden' : '') + '>';
+    ['1', '2', '3', 'x'].forEach(function (y, k) {
+      var list = cat.filter(function (m) { return m.annee === y; });
+      if (!list.length) return;
+      var oris = list.map(function (m) { return m.ori; }).filter(function (o, i, a) { return o && a.indexOf(o) === i; });
+      h += '<details class="myear"' + (k === 0 || (!all && list.some(function (m) { return chosen.indexOf(m.code) >= 0; })) ? ' open' : '') + '><summary><b>' + YEARS[y] + '</b> <span class="muted" data-ycount="' + y + '"></span></summary><div class="mquick">' +
+        oris.map(function (o) { return '<button type="button" class="btn sm" data-msel="' + y + '|' + o + '">' + esc(oriLabel(o)) + '</button>'; }).join('') +
+        '<button type="button" class="btn sm" data-msel="' + y + '|*">Tout</button><button type="button" class="btn sm" data-msel="' + y + '|-">Aucun</button></div><div class="mgrid">' +
+        list.map(function (m) { return '<label><input type="checkbox" name="mod" value="' + esc(m.code) + '" data-y="' + y + '" data-o="' + esc(m.ori) + '"' + (!all && chosen.indexOf(m.code) >= 0 ? ' checked' : '') + '><span><b>' + esc(m.code) + '</b> ' + esc(m.titre) + '</span></label>'; }).join('') + '</div></details>';
+    });
+    return h + '<p class="muted" id="mcount" style="margin:6px 0 0"></p></div></fieldset>';
+  }
+  function modCount() {
+    var el = document.getElementById('mcount'); if (!el) return;
+    var n = document.querySelectorAll('input[name="mod"]:checked').length;
+    el.textContent = n ? n + ' module' + (n > 1 ? 's' : '') + ' choisi' + (n > 1 ? 's' : '') + '.' : 'Aucun module choisi.';
+    document.querySelectorAll('[data-ycount]').forEach(function (sp) { var y = sp.getAttribute('data-ycount'), k = document.querySelectorAll('input[name="mod"][data-y="' + y + '"]:checked').length; sp.textContent = k ? '· ' + k : ''; });
+  }
+  document.addEventListener('change', function (e) {
+    if (e.target.name === 'mtous') { var pk = document.getElementById('mpick'); if (pk) pk.hidden = e.target.value === '1'; modCount(); }
+    if (e.target.name === 'mod') modCount();
+  });
+  function withCatalogue(cb) {
+    if (salleData && salleData.catalogue) { cb(); return; }
+    api('salle', { dev: DEV, catalogue: 1 }).then(function (d) { salleData = d; cb(); }).catch(function (er) { toast(er.message); });
   }
 
   function quitOnline() {
@@ -167,7 +204,7 @@
     offset = d.now - Date.now() / 1000;
     var prevTour = D ? D.tour : 0;
     D = d;
-    var s = JSON.stringify([d.statut, d.tour, d.phase, d.des, d.joueurs, d.props, d.p, d.dernier, d.offres, d.moi, d.effets, d.log && d.log[0]]);
+    var s = JSON.stringify([d.statut, d.tour, d.phase, d.des, d.joueurs, d.props, d.p, d.dernier, d.corr ? [d.corr.n, d.corr.fin > now(), (d.corr.vus || []).length] : 0, d.offres, d.moi, d.effets, d.log && d.log[0]]);
     if (s !== sig || force) { sig = s; render(); }
     if (d.statut === 'jeu' && d.tour === me() && prevTour !== me() && prevTour) {
       toast('C’est à toi de jouer !');
@@ -362,7 +399,7 @@
           (my.qn >= 2 ? '<button class="btn w" data-act="quarantaine" data-a=\'{"how":"payer"}\'>Payer 200 $ et sortir</button>' : '') +
           (sortie ? '<button class="btn y w" data-act="quarantaine" data-a=\'{"how":"carte"}\'>Utiliser « Sortie de quarantaine »</button>' : '');
       }
-      return '<h2>À toi de jouer !</h2>' + (D.des && D.des[0] ? '<p>Double 6 : tu relances.</p>' : '') + '<button class="btn y w" data-act="lancer" style="min-height:64px;font-size:20px">Lancer les dés</button>' + idle();
+      return '<h2>À toi de jouer !</h2>' + (D.des && D.des[0] ? '<p>Double 6 : tu relances.</p>' : '') + (D.corr && D.corr.fin > now() ? '<button class="btn y w" disabled style="min-height:64px;font-size:18px">Lecture de la correction… ' + until(D.corr.fin) + ' s</button>' : '<button class="btn y w" data-act="lancer" style="min-height:64px;font-size:20px">Lancer les dés</button>') + idle();
     }
     return '<h2>' + esc((caseOf(my.pos) || {}).nom || '') + '</h2><p class="muted">Tu peux gérer tes titres (onglet Mes titres) avant de passer la main.</p><button class="btn d w" data-act="fin_tour">Fin de mon tour</button>' + idle();
   }
@@ -434,6 +471,13 @@
   /** Fenêtres automatiques : question à laquelle je réponds, vote, carte Chance, verdict. */
   function modals() {
     var p = D.p, id = me();
+    // Correction de la dernière question : sur tous les téléphones, avant tout le reste.
+    var c = D.corr;
+    if (c && c.fin > now() && (c.vus || []).indexOf(id) < 0 && corrDone !== c.n) {
+      if (!(sheet && sheet.getAttribute('data-k') === 'corr' + c.n)) corrSheet(c);
+      return;
+    }
+    if (sheet && /^corr/.test(sheet.getAttribute('data-k') || '') && !(c && c.fin > now())) closeSheet();
     var auto = p && p.type === 'question' && (
       (p.phase === 'repondre' && (p.qui === id || (p.duel && p.duel.indexOf(id) >= 0 && !(p.reps || {})[id]) || p.aide === id)) ||
       (p.phase === 'vote' && (p.votants || []).indexOf(id) >= 0 && !p.voted));
@@ -445,12 +489,34 @@
       if (first) return;
       if (ev.type === 'chance') {
         openSheet('<div class="chance"><p style="margin:0;font-weight:700;letter-spacing:.1em;font-size:12px">CARTE CHANCE · ' + nm(ev.j) + '</p><h2>' + esc(ev.titre) + '</h2><p>' + esc(ev.texte) + '</p>' + (ev.garde ? '<p><b>Carte à garder : elle est dans l’onglet Cartes.</b></p>' : '') + '</div>' + ruleBox(ev.garde ? ['codes'] : ['chance']) + '<button class="btn y w" style="margin-top:12px" data-close>OK</button>');
-      } else if (ev.type === 'verdict' && (ev.j === id || (ev.duel || []).indexOf(id) >= 0)) {
-        verdictSheet(ev);
-      } else if (ev.type === 'verdict') {
-        toast(P(ev.j).prenom + (ev.juste ? ' a répondu juste.' : ' s’est trompé.'));
       }
     }
+  }
+
+  var corrDone = null;
+  function seen() {
+    if (!D || !D.corr) { closeSheet(); return; }
+    corrDone = D.corr.n; closeSheet();
+    api('act', { jeton: S.jeton, op: 'vu', a: {} }).then(function (d) { d.now = d.now || D.now; handle(d, true); }).catch(function () {});
+  }
+  /** Correction pour tous : qui a répondu, propositions (bonnes en vert), réponse attendue, explication. */
+  function corrSheet(c) {
+    var id = me(), mine = c.j === id || (c.duel || []).indexOf(id) >= 0;
+    var who = c.duel && c.duel.length > 1 ? 'Duel : ' + (c.juste ? nm(c.j) + ' gagne' : 'personne n’a juste') : (mine ? (c.juste ? 'Juste !' : 'Faux') : nm(c.j) + (c.juste ? ' a répondu juste' : ' s’est trompé'));
+    var h = '<div class="verdict ' + (c.juste ? 'ok' : 'ko') + '"><p style="margin:0;font-size:12px;font-weight:700;letter-spacing:.1em">CORRECTION</p><h2>' + who + '</h2>' + (c.votes ? '<p style="margin:4px 0 0">Vote : ' + esc(c.votes) + '</p>' : '') + '</div>';
+    if (c.repere || c.theme) h += '<p class="muted" style="margin:12px 0 0">' + esc([c.repere, c.theme].filter(Boolean).join(' · ')) + '</p>';
+    h += '<p class="qtext" style="margin-top:8px">' + esc(c.texte) + '</p>';
+    if (c.choix && c.choix.length) {
+      h += '<div class="clist">' + c.choix.map(function (x) {
+        var good = (c.bonnes || []).indexOf(x.lettre) >= 0, pick = (c.choisis || []).indexOf(x.lettre) >= 0;
+        return '<div class="cchoice' + (good ? ' good' : (pick ? ' bad' : '')) + '"><b>' + esc(x.lettre) + '</b><span>' + esc(x.texte) + '</span>' + (good ? '<em>Bonne réponse</em>' : (pick ? '<em>Choisie</em>' : '')) + '</div>';
+      }).join('') + '</div>';
+    }
+    if (c.reponse && c.reponse.length) h += '<div class="answer"><b>Réponse attendue</b>' + c.reponse.map(esc).join('<br>') + '</div>';
+    if (c.explication) h += '<p class="expl">' + esc(c.explication) + '</p>';
+    h += '<p class="muted" style="text-align:center;margin:10px 0">Le jeu reprend dans <b data-until="' + c.fin + '">' + Math.max(0, Math.ceil(c.fin - now())) + '</b> s, ou dès que tout le monde a vu.</p>';
+    openSheet(h + '<button class="btn y w" data-vu="' + c.n + '">J’ai vu</button>');
+    sheet.setAttribute('data-k', 'corr' + c.n);
   }
 
   function verdictSheet(ev) {
@@ -571,7 +637,12 @@
     e.preventDefault();
     if (e.target.id === 'f-creer') {
       var solo = e.target.getAttribute('data-solo') === '1', col = e.target.querySelector('input[name="couleur"]:checked'), ordis = +document.getElementById('ordis').value;
-      var body = { pseudo: document.getElementById('pseudo').value, couleur: col ? col.value : '', duree: +document.getElementById('duree').value, ordis: ordis, places: solo ? 1 + ordis : +document.getElementById('places').value, niveau: document.getElementById('niveau').value, dev: DEV };
+      var tous = e.target.querySelector('input[name="mtous"]:checked'), mods = [];
+      if (tous && tous.value === '0') {
+        mods = Array.prototype.map.call(e.target.querySelectorAll('input[name="mod"]:checked'), function (x) { return x.value; });
+        if (!mods.length) { toast('Choisis au moins un module, ou « Toute la banque ».'); return; }
+      }
+      var body = { pseudo: document.getElementById('pseudo').value, couleur: col ? col.value : '', duree: +document.getElementById('duree').value, ordis: ordis, places: solo ? 1 + ordis : +document.getElementById('places').value, niveau: document.getElementById('niveau').value, modules: mods, dev: DEV };
       S.pseudo = body.pseudo; lastCreer = body;
       api('creer', body).then(function (r) { S = { code: r.code, jeton: r.jeton, pseudo: body.pseudo }; save(); cases = null; S.intro = 1; poll(true); })
         .catch(function (er) { viewCreer(solo, er.message); });
@@ -588,14 +659,20 @@
 
   document.addEventListener('click', function (e) {
     var t = e.target.closest('button, a, [data-case]');
-    if (!t) { if (e.target.classList.contains('modal')) closeSheet(); return; }
+    if (!t) { if (e.target.classList.contains('modal')) { if (sheet && /^corr/.test(sheet.getAttribute('data-k') || '')) seen(); else closeSheet(); } return; }
+    if (t.dataset.vu) { seen(); return; }
     if (t.dataset.introdone) { try { localStorage.setItem(introKey(), '1'); } catch (er) {} }
     if (t.dataset.intro !== undefined) { introSheet(+t.dataset.intro); return; }
     if (t.hasAttribute('data-close')) { closeSheet(); return; }
     if (t.dataset.go === 'join') { S = { pseudo: S.pseudo }; save(); viewJoin(); return; }
     if (t.dataset.go === 'salle') { viewSalle(); return; }
-    if (t.dataset.go === 'creer') { viewCreer(false); return; }
-    if (t.dataset.go === 'ordi') { if (!salleData) { api('salle', { dev: DEV }).then(function (d) { salleData = d; viewCreer(true); }).catch(function (er) { toast(er.message); }); } else viewCreer(true); return; }
+    if (t.dataset.go === 'creer') { withCatalogue(function () { viewCreer(false); }); return; }
+    if (t.dataset.go === 'ordi') { withCatalogue(function () { viewCreer(true); }); return; }
+    if (t.dataset.msel) {
+      var ps = t.dataset.msel.split('|'), boxes = document.querySelectorAll('input[name="mod"][data-y="' + ps[0] + '"]');
+      boxes.forEach(function (x) { if (ps[1] === '*') x.checked = true; else if (ps[1] === '-') x.checked = false; else if (x.getAttribute('data-o') === ps[1]) x.checked = true; });
+      modCount(); return;
+    }
     if (t.dataset.go === 'reprendre') { poll(true); return; }
     if (t.dataset.go === 'quitter') { quitOnline(); return; }
     if (t.dataset.go === 'accueil') { S = { pseudo: S.pseudo }; save(); D = null; cases = null; viewJoin(); return; }

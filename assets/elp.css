@@ -204,3 +204,27 @@ details.rule p{margin:10px 0;font-size:14px}
 .bigbar .btn{min-height:42px;padding:6px 14px;background:#fff}
 .bigscroll{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;display:flex}
 .bigscroll .bigin{flex:none;margin:auto;padding:6px}
+
+/* 1.7.0 : correction pour tous */
+.clist{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.cchoice{display:flex;gap:10px;align-items:flex-start;padding:9px 11px;border-radius:10px;background:#F3F1EC;border:2px solid transparent;font-size:15px}
+.cchoice b{flex:none;width:22px}
+.cchoice span{flex:1}
+.cchoice em{font-style:normal;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;align-self:center}
+.cchoice.good{background:var(--okbg);border-color:#1F5C39;color:#12301F}
+.cchoice.bad{background:var(--kobg);border-color:#9B2C22;color:#601410}
+.expl{font-size:14px;line-height:1.45;margin:8px 0}
+.bcorr{background:#fff;color:var(--ink);border-radius:18px;padding:18px 20px;border:4px solid #1F5C39}
+.bcorr.ko{border-color:#9B2C22}
+.bcorr .qtext{font-size:22px;font-weight:700;margin:6px 0 10px}
+.bcorr .cchoice{font-size:18px}
+
+/* 1.7.0 : choix des modules */
+fieldset.mods{border:1.5px solid var(--ligne,#D9D5CC);border-radius:12px;padding:10px 12px;margin:0}
+.mradio{display:flex;gap:8px;align-items:center;padding:4px 0;font-weight:600}
+.myear{border-top:1px solid var(--ligne,#D9D5CC);padding:8px 0}
+.myear summary{cursor:pointer;padding:4px 0}
+.mquick{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.mgrid{display:flex;flex-direction:column;gap:2px}
+.mgrid label{display:flex;gap:8px;align-items:flex-start;font-size:14px;padding:5px 2px;line-height:1.3}
+.mods input[type=radio],.mods input[type=checkbox]{width:20px;height:20px;min-height:0;flex:none;margin:1px 0 0;padding:0}

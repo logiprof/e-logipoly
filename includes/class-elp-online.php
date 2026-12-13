@@ -20,7 +20,6 @@ class ELP_Online {
 	const BOT_NAMES  = array( 'Robo-Palette', 'Robo-Quai', 'Robo-Colis', 'Robo-Cargo', 'Robo-Stock' );
 
 	public static function init() {
-		add_action( 'admin_menu', array( __CLASS__, 'menu' ), 30 );
 		add_action( 'admin_post_elp_fermer', array( __CLASS__, 'close_post' ) );
 	}
 
@@ -150,6 +149,10 @@ class ELP_Online {
 			return new WP_Error( 'elp_places', 'Il faut au moins 2 joueurs : ajoute des ordinateurs ou des places.', array( 'status' => 400 ) );
 		}
 		$niveau = in_array( $args['niveau'] ?? '', array( 'facile', 'moyen', 'expert' ), true ) ? $args['niveau'] : 'moyen';
+		$mods   = self::clean_modules( $args['modules'] ?? array() );
+		if ( is_wp_error( $mods ) ) {
+			return $mods;
+		}
 		$code   = self::code();
 		$groupe = self::PREFIX . strtolower( wp_generate_password( 8, false, false ) );
 		$wpdb->insert(
@@ -158,7 +161,7 @@ class ELP_Online {
 				'groupe'   => $groupe,
 				'code'     => $code,
 				'nom'      => mb_substr( 'Partie de ' . $pseudo, 0, 190 ),
-				'modules'  => '',
+				'modules'  => implode( ',', $mods ),
 				'table_no' => 1,
 				'auteur'   => 0,
 				'created'  => gmdate( 'Y-m-d H:i:s' ),
@@ -222,6 +225,50 @@ class ELP_Online {
 	}
 
 	/** Salle d'attente : parties en ligne qui attendent des joueurs, et parties en cours. */
+	/**
+	 * Modules jouables pour le choix en ligne : ceux de LogiQ qui ont des questions, avec l'année et l'orientation.
+	 */
+	public static function catalogue() {
+		$out = array();
+		foreach ( LP_Bank::modules() as $m ) {
+			if ( (int) $m['n'] < 1 ) {
+				continue;
+			}
+			$o = sanitize_title( (string) $m['orientation'] );
+			$o = in_array( $o, array( 'tc', 'tronc-commun', 'tronc', 'commun' ), true ) ? 'tc' : $o;
+			$out[] = array(
+				'code'  => $m['code'],
+				'titre' => $m['titre'],
+				'annee' => in_array( (string) $m['annee'], array( '1', '2', '3' ), true ) ? (string) $m['annee'] : 'x',
+				'ori'   => $o,
+			);
+		}
+		return $out;
+	}
+
+	/** Liste de modules choisie par le créateur : codes connus ; vide = toute la banque. */
+	public static function clean_modules( $mods ) {
+		$mods = is_array( $mods ) ? $mods : explode( ',', (string) $mods );
+		$ok   = array_column( self::catalogue(), 'code' );
+		$mods = array_values( array_intersect( $ok, array_map( 'sanitize_text_field', $mods ) ) );
+		if ( count( $mods ) === count( $ok ) ) {
+			return array(); // Tous les modules = toute la banque.
+		}
+		if ( $mods && LP_Bank::with_choices( LP_Bank::pool( array() ) ) && ! LP_Bank::with_choices( LP_Bank::pool( $mods ) ) ) {
+			return new WP_Error( 'elp_modules', 'Ces modules n’ont pas encore de questions à choix : ajoute d’autres modules.', array( 'status' => 400 ) );
+		}
+		return $mods;
+	}
+
+	/** Texte court des modules d'une partie (salle d'attente, administration). */
+	public static function modules_label( $p ) {
+		$mods = array_filter( explode( ',', (string) ( $p['modules'] ?? '' ) ) );
+		if ( ! $mods ) {
+			return 'Toute la banque';
+		}
+		return count( $mods ) <= 4 ? implode( ', ', $mods ) : implode( ', ', array_slice( $mods, 0, 3 ) ) . ' et ' . ( count( $mods ) - 3 ) . ' autres';
+	}
+
 	public static function lobby() {
 		$out = array( 'attente' => array(), 'en_cours' => 0, 'max' => self::MAX_OPEN );
 		foreach ( self::open_games() as $p ) {
@@ -256,6 +303,7 @@ class ELP_Online {
 				'places'  => (int) ( $s['places'] ?? 6 ),
 				'duree'   => (int) ( $s['duree'] ?? 40 ),
 				'niveau'  => $s['niveau'] ?? 'moyen',
+				'modules' => self::modules_label( $p ),
 				'depuis'  => strtotime( $p['created'] . ' UTC' ),
 			);
 		}
@@ -279,48 +327,13 @@ class ELP_Online {
 
 	/* ---------------------------------------------------- Administration */
 
-	public static function menu() {
-		add_submenu_page( 'logipoly', 'e-logiPOLY en ligne', 'e-logiPOLY en ligne', 'logipoly_teacher', 'elp-en-ligne', array( __CLASS__, 'page' ) );
-	}
-
-	public static function page() {
-		global $wpdb;
-		$rows = (array) $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . LP_DB::t( 'parties' ) . ' WHERE groupe LIKE %s ORDER BY id DESC LIMIT 60', $wpdb->esc_like( self::PREFIX ) . '%' ), ARRAY_A ); // phpcs:ignore
-		echo '<div class="wrap"><h1>e-logiPOLY en ligne</h1><p>Parties ouvertes à tous depuis <a href="' . esc_url( ELP_Front::url() ) . '" target="_blank" rel="noopener">' . esc_html( ELP_Front::url() ) . '</a> (pseudo, sans compte). Les joueurs n’ont aucune messagerie entre eux. Vous pouvez fermer une partie : le classement s’affiche et le PDF des questions est créé.</p>';
-		if ( isset( $_GET['ferme'] ) ) { // phpcs:ignore
-			echo '<div class="notice notice-success"><p>Partie fermée.</p></div>';
-		}
-		echo '<table class="widefat striped"><thead><tr><th>Partie</th><th>Code</th><th>Joueurs</th><th>État</th><th>Créée</th><th></th></tr></thead><tbody>';
-		if ( ! $rows ) {
-			echo '<tr><td colspan="6">Aucune partie en ligne pour l’instant.</td></tr>';
-		}
-		foreach ( $rows as $p ) {
-			$p  = LP_DB::partie( (int) $p['id'] );
-			$s  = ELP_DB::load( $p['id'] ) ?? array();
-			$js = array();
-			foreach ( LP_Game::joueurs( $p['id'] ) as $j ) {
-				$js[] = $j['prenom'] . ( isset( $s['bots'][ (string) $j['id'] ] ) ? ' (ordinateur)' : '' );
-			}
-			$open  = empty( $p['expired'] );
-			$state = ! $open ? 'Terminée' : ( 'jeu' === ( $s['statut'] ?? '' ) ? 'En cours · fin ' . wp_date( 'H:i', (int) ( $s['fin_at'] ?? 0 ) ) : 'En attente' );
-			echo '<tr><td>' . esc_html( $p['nom'] ) . '</td><td><code>' . esc_html( $p['code'] ) . '</code></td><td>' . esc_html( implode( ', ', $js ) ) . '</td><td>' . esc_html( $state ) . '</td><td>' . esc_html( get_date_from_gmt( $p['created'], 'd.m.Y H:i' ) ) . '</td><td>';
-			if ( $open ) {
-				echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline">';
-				wp_nonce_field( 'elp_fermer' );
-				echo '<input type="hidden" name="action" value="elp_fermer"><input type="hidden" name="partie" value="' . (int) $p['id'] . '"><button class="button" onclick="return confirm(\'Fermer cette partie en ligne ?\')">Fermer</button></form>';
-			}
-			echo '</td></tr>';
-		}
-		echo '</tbody></table></div>';
-	}
-
 	public static function close_post() {
 		check_admin_referer( 'elp_fermer' );
 		if ( ! current_user_can( 'logipoly_teacher' ) ) {
 			wp_die( 'Accès refusé.', 'e-logiPOLY', array( 'response' => 403 ) );
 		}
 		self::close( (int) ( $_POST['partie'] ?? 0 ), 'Partie fermée par un enseignant.' );
-		wp_safe_redirect( admin_url( 'admin.php?page=elp-en-ligne&ferme=1' ) );
+		wp_safe_redirect( admin_url( 'admin.php?page=elp-en-ligne&ferme=1' ) ); // Page de ELP_Teacher.
 		exit;
 	}
 }

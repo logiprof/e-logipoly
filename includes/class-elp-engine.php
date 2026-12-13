@@ -44,6 +44,7 @@ class ELP_Engine {
 			'log'    => array(),
 			'evt'    => 0,
 			'dernier' => null,
+			'corr'    => null,
 			'actif'  => 0,
 			'seq'    => 0,
 		);
@@ -563,8 +564,8 @@ class ELP_Engine {
 			'qcm'    => $this->qcm( $q ) && ( (int) $this->p['qcm'] || ! empty( $opts['duel'] ) || $qcm_only ),
 			'bonnes' => LP_Draw::good_letters( $q ),
 			'chrono' => $chrono,
-			'debut'  => time(),
-			'fin'    => time() + $chrono,
+			'debut'  => time() + $this->corr_left(),
+			'fin'    => time() + $this->corr_left() + $chrono,
 			'phase'  => 'repondre',
 			'votes'  => array(),
 			'ctx'    => $ctx,
@@ -712,6 +713,7 @@ class ELP_Engine {
 			)
 		);
 		$this->log( $this->name( $qui ) . ( $juste ? ' répond juste.' : ' se trompe.' ), $juste ? 'juste' : 'faux' );
+		$this->correction( $q, (bool) $juste, $qui, $letters, $votes );
 		$this->s['p'] = null;
 		$ctx          = $q['ctx'];
 		if ( ! empty( $ctx['flux_tendu'] ) && $juste ) {
@@ -722,6 +724,57 @@ class ELP_Engine {
 		}
 		$this->consequence( $ctx, (bool) $juste, $qui, $q );
 		$this->after_action();
+	}
+
+	/** Durée de la correction affichée à tous (s) : le jeu attend, sauf si chacun a touché « J'ai vu ». */
+	const CORRECTION_S = 15;
+
+	/**
+	 * Correction montrée sur tous les téléphones et au beamer : question, propositions (bonnes en vert),
+	 * réponse attendue et explication. Les dés et les ordinateurs attendent la fin de la pause.
+	 */
+	private function correction( $q, $juste, $qui, $letters, $votes ) {
+		$qq                = (array) ( $q['q'] ?? array() );
+		$this->s['corr']   = array(
+			'n'           => (int) $this->s['evt'],
+			'j'           => (int) $qui,
+			'duel'        => $q['duel'] ? array_map( 'intval', (array) $q['duel'] ) : array(),
+			'juste'       => (bool) $juste,
+			'repere'      => $qq['repere'] ?? '',
+			'theme'       => $qq['theme'] ?? '',
+			'texte'       => $qq['texte'] ?? '',
+			'choix'       => array_values( (array) ( $qq['choix'] ?? array() ) ),
+			'bonnes'      => array_values( (array) ( $q['bonnes'] ?? array() ) ),
+			'choisis'     => array_values( (array) $letters ),
+			'reponse'     => array_values( (array) ( $qq['reponse'] ?? array() ) ),
+			'explication' => $qq['explication'] ?? '',
+			'votes'       => $votes,
+			'fin'         => time() + self::CORRECTION_S,
+			'vus'         => array(),
+		);
+	}
+
+	/** Secondes de correction restantes (0 : le jeu continue). */
+	public function corr_left() {
+		$c = $this->s['corr'] ?? null;
+		return $c ? max( 0, (int) $c['fin'] - time() ) : 0;
+	}
+
+	/** « J'ai vu » : quand tous les joueurs humains encore en jeu ont vu la correction, le jeu reprend. */
+	private function corr_seen( $id ) {
+		if ( ! $this->corr_left() ) {
+			return true;
+		}
+		$vus   = array_map( 'intval', (array) $this->s['corr']['vus'] );
+		$vus[] = (int) $id;
+		$this->s['corr']['vus'] = array_values( array_unique( $vus ) );
+		foreach ( $this->s['j'] as $jid => $j ) {
+			if ( empty( $j['elim'] ) && ! $this->is_bot( (int) $jid ) && ! in_array( (int) $jid, $this->s['corr']['vus'], true ) ) {
+				return true;
+			}
+		}
+		$this->s['corr']['fin'] = time();
+		return true;
 	}
 
 	private function consequence( $ctx, $juste, $qui, $q ) {
@@ -1291,9 +1344,14 @@ class ELP_Engine {
 			$this->s['actif'] = time();
 		}
 		switch ( $op ) {
+			case 'vu':
+				return $this->corr_seen( $id );
 			case 'lancer':
 				if ( ! $mine || 'lancer' !== $this->s['phase'] || $p ) {
 					return new WP_Error( 'elp_tour', 'Ce n’est pas le moment de lancer les dés.', array( 'status' => 409 ) );
+				}
+				if ( $this->corr_left() ) {
+					return new WP_Error( 'elp_corr', 'Lecture de la correction : encore ' . $this->corr_left() . ' s.', array( 'status' => 409 ) );
 				}
 				if ( $this->argent( $id ) < 0 ) {
 					return new WP_Error( 'elp_argent', 'Tu dois d’abord rembourser ta dette : hypothèque ou vends des titres, ou déclare faillite.', array( 'status' => 409 ) );
@@ -1551,7 +1609,7 @@ class ELP_Engine {
 	 */
 	private function bots_tick() {
 		$now = time();
-		if ( $now < (int) ( $this->s['bot_at'] ?? 0 ) ) {
+		if ( $now < (int) ( $this->s['bot_at'] ?? 0 ) || $this->corr_left() ) {
 			return false;
 		}
 		$p   = $this->s['p'];
@@ -1767,6 +1825,7 @@ class ELP_Engine {
 			'effets'  => $this->s['effets'],
 			'log'     => array_slice( $this->s['log'], 0, $me ? 8 : 14 ),
 			'dernier' => $this->s['dernier'],
+			'corr'    => ! empty( $this->s['corr'] ) && (int) $this->s['corr']['fin'] > time() - 60 ? $this->s['corr'] : null,
 			'p'       => $this->public_pending( $me ),
 			'actif'   => (int) $this->s['actif'],
 			'now'     => time(),

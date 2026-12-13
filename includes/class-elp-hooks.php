@@ -27,8 +27,9 @@ class ELP_Hooks {
 			return;
 		}
 		echo '<fieldset class="lp-radio"><legend><strong>Plateau</strong></legend>';
-		echo '<label><input type="radio" name="elp_mode" value="physique" checked> <strong>Plateau physique</strong> : plateau, pions, dés et billets sur la table ; les cartes sur le téléphone.</label><br>';
-		echo '<label><input type="radio" name="elp_mode" value="virtuel"> <strong>e-logiPOLY</strong> : tout dans l’appli (plateau, dés, pions, argent), et une vue beamer pour la classe. Pas de banquier : la banque est automatique.</label>';
+		$v = class_exists( 'ELP_Teacher' ) && ELP_Teacher::$space;
+		echo '<label><input type="radio" name="elp_mode" value="physique"' . ( $v ? '' : ' checked' ) . '> <strong>Plateau physique</strong> : plateau, pions, dés et billets sur la table ; les cartes sur le téléphone.</label><br>';
+		echo '<label><input type="radio" name="elp_mode" value="virtuel"' . ( $v ? ' checked' : '' ) . '> <strong>e-logiPOLY</strong> : tout dans l’appli (plateau, dés, pions, argent), et une vue beamer pour la classe. Pas de banquier : la banque est automatique.</label>';
 		echo '</fieldset>';
 	}
 

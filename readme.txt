@@ -4,14 +4,14 @@ Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 8.1
 Requires Plugins: logipoly
-Stable tag: 1.6.0
+Stable tag: 1.7.0
 License: GPLv2 or later
 
 La version entièrement virtuelle de logiPOLY : plateau, dés, pions et argent sur le téléphone, et une vue beamer pour la classe.
 
 == Description ==
 
-e-logiPOLY s'appuie entièrement sur LogiPOLY (1.9.1 ou plus récent) : mêmes parties, mêmes codes et fiches A4, mêmes cartes Question (LogiQ), cartes Chance, titres de propriété et PDF des questions. L'enseignant choisit « e-logiPOLY » à la création d'une partie, dans l'espace enseignant de LogiPOLY.
+e-logiPOLY s'appuie entièrement sur LogiPOLY (1.9.2 ou plus récent) : mêmes parties, mêmes codes et fiches A4, mêmes cartes Question (LogiQ), cartes Chance, titres de propriété et PDF des questions. L'enseignant choisit « e-logiPOLY » à la création d'une partie, dans l'espace enseignant de LogiPOLY.
 
 * Chaque élève joue sur son téléphone : dés, pion, argent, titres, cartes.
 * Banque automatique : achats, enchères de 30 s, frais (groupe complet ×2, barème des services), taxes, hypothèques, cessions, faillite.
@@ -23,6 +23,13 @@ e-logiPOLY s'appuie entièrement sur LogiPOLY (1.9.1 ou plus récent) : mêmes p
 * Fin de partie : classement par fortune (argent + titres au prix d'achat) et PDF des questions.
 
 == Changelog ==
+
+= 1.7.0 =
+* Espace enseignant e-logiPOLY : code court [elogipoly_enseignant] à placer sur une page, et menu « e-logiPOLY » dans l'administration. Mes parties (plateaux avec code, joueurs et état ; Vue beamer, Résultats, Fiches A4, Modifier, Terminer, Supprimer), Nouvelle partie (e-logiPOLY choisi d'avance), Parties en ligne (suivi, modules, PDF, Fermer), Guide. Chaque enseignant voit ses parties ; un administrateur les voit toutes.
+* Parties en ligne et contre l'ordinateur : choix des modules à la création (toute la banque, ou sélection par année avec Tronc commun / Orientation, Tout, Aucun). Les modules s'affichent dans la salle d'attente ; les questions ne viennent que de ces modules.
+* Correction pour tous : après chaque question, la question, les propositions (bonne réponse en vert, réponse choisie en rouge), la réponse attendue et l'explication s'affichent sur tous les téléphones et au beamer. Le jeu attend 15 s (dés et ordinateurs en pause), ou reprend dès que tous les joueurs ont touché « J'ai vu ».
+* Nouvelle règle « La correction » dans l'aide.
+* Nécessite LogiPOLY 1.9.2.
 
 = 1.6.0 =
 * La banque de questions s'appelle LogiQ (anciennement LogiBanque) dans tous les textes.
