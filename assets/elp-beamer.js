@@ -7,11 +7,13 @@
   var boards = {}, boardSigs = {}, RU = window.ELPRules;
 
   /** Présentation des règles en 6 étapes, qui défile toute seule (avant le début). */
+  function rulesOff() { try { return localStorage.getItem('elp_beamer_regles') === 'off'; } catch (e) { return false; } }
   function introBox() {
+    if (rulesOff()) return '<button class="bshow" data-rules="on">Afficher les règles</button>';
     var L = RU.INTRO, i = Math.floor(Date.now() / 12000) % L.length, st = L[i];
     var body = st.lines ? '<ul>' + st.lines.map(function (l) { return '<li><b>' + esc(l[0]) + '</b> : ' + esc(l[1]) + '</li>'; }).join('') + '</ul>'
       : st.keys.map(function (k) { return '<p>' + (st.keys.length > 1 ? '<b>' + esc(RU.R[k][0]) + '.</b> ' : '') + esc(RU.R[k][1]) + '</p>'; }).join('');
-    return '<div class="brules"><h3>Les règles · ' + (i + 1) + ' / ' + L.length + '</h3><h2>' + esc(st.titre) + '</h2>' + body +
+    return '<div class="brules"><button class="bx" data-rules="off" aria-label="Fermer les règles">Fermer ×</button><h3>Les règles · ' + (i + 1) + ' / ' + L.length + '</h3><h2>' + esc(st.titre) + '</h2>' + body +
       '<div class="dots" aria-hidden="true">' + L.map(function (x, k) { return '<i' + (k === i ? ' class="on"' : '') + '></i>'; }).join('') + '</div></div>';
   }
   /** Règle en lien avec ce qui se passe sur ce plateau. */
@@ -163,6 +165,8 @@
   setInterval(function () { if (!D) return; document.querySelectorAll('[data-board]').forEach(function (ph) { var pl = plateau(+ph.getAttribute('data-board')), b = ph.querySelector('.elp-board'); if (pl && b) B.showRoll(b, pl, evText(pl), now(), rollingText(pl)); }); }, 500);
 
   document.addEventListener('click', function (e) {
+    var r = e.target.closest('[data-rules]');
+    if (r) { try { localStorage.setItem('elp_beamer_regles', r.dataset.rules); } catch (er) {} sig = ''; render(); return; }
     var t = e.target.closest('[data-view],[data-op],[data-end]');
     if (!t) return;
     if (t.dataset.view) { view = t.dataset.view; sig = ''; render(); return; }

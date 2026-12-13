@@ -243,3 +243,10 @@ fieldset.mods{border:1.5px solid var(--ligne,#D9D5CC);border-radius:12px;padding
 .rollfx .elp-die{width:min(30vw,118px);height:min(30vw,118px);padding:14px;gap:7px;border-width:6px;border-radius:22px}
 @media (prefers-reduced-motion:reduce){.shaking .elp-die,.elp-dice.land .elp-die{animation:none}}
 .elp-rolling section.turn>*,.elp-rolling .legend small,.elp-rolling .zpanel .bq{visibility:hidden}
+
+/* 1.8.1 : fermer les règles */
+.sheet{position:relative}
+.sx{position:sticky;top:-6px;float:right;margin:-4px -4px 0 8px;z-index:3;width:40px;height:40px;border-radius:50%;border:0;background:var(--anth);color:var(--jaune);font-size:24px;line-height:1;font-weight:700;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.brules{position:relative}
+.brules .bx{position:absolute;top:10px;right:10px;border:0;border-radius:999px;background:var(--anth);color:var(--jaune);font:600 14px Inter,system-ui,sans-serif;padding:6px 12px;cursor:pointer}
+.bshow{grid-column:1/-1;justify-self:start;align-self:start;width:auto;height:auto;border:1.5px solid currentColor;background:transparent;color:inherit;border-radius:999px;font:600 16px Inter,system-ui,sans-serif;padding:8px 16px;cursor:pointer;margin:0 0 10px;color:#fff}

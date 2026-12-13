@@ -24,7 +24,7 @@
 
   function introKey() { return 'elp_intro_' + (S.jeton || '').slice(0, 12); }
   function introSheet(i) {
-    var L = RU.INTRO, st = L[i], h = '<p class="muted" style="margin:0 0 4px">Les règles · étape ' + (i + 1) + ' sur ' + L.length + '</p><h2>' + esc(st.titre) + '</h2>';
+    var L = RU.INTRO, st = L[i], h = '<button type="button" class="sx" data-close data-introdone="1" aria-label="Fermer les règles">×</button><p class="muted" style="margin:0 0 4px">Les règles · étape ' + (i + 1) + ' sur ' + L.length + '</p><h2>' + esc(st.titre) + '</h2>';
     if (st.lines) h += '<ul class="intro-list">' + st.lines.map(function (l) { return '<li><b>' + esc(l[0]) + '</b> : ' + esc(l[1]) + '</li>'; }).join('') + '</ul>';
     else h += st.keys.map(function (k) { return '<p class="intro-p">' + (st.keys.length > 1 ? '<b>' + esc(RU.R[k][0]) + '.</b> ' : '') + esc(RU.R[k][1]) + '</p>'; }).join('');
     h += '<div class="dots" aria-hidden="true">' + L.map(function (x, k) { return '<i' + (k === i ? ' class="on"' : '') + '></i>'; }).join('') + '</div>';
@@ -617,7 +617,7 @@
 
   function reglesSheet() {
     var now = D && D.statut ? RU.forState(D, me(), cases) : ['but'];
-    var h = '<h2>Les règles</h2><button class="btn q w" data-intro="0" style="margin-bottom:12px">Revoir la présentation en 6 étapes</button>';
+ var h = '<button type="button" class="sx" data-close aria-label="Fermer les règles">×</button><h2>Les règles</h2><button class="btn q w" data-intro="0" style="margin-bottom:12px">Revoir la présentation en 6 étapes</button>';
     h += '<div class="rule-now"><p class="lab">En ce moment</p>' + now.map(function (k) { return '<p><b>' + esc(RU.R[k][0]) + '.</b> ' + esc(RU.R[k][1]) + '</p>'; }).join('') + '</div>';
     h += '<p class="lab" style="margin-top:14px">Toutes les règles</p>' + Object.keys(RU.R).filter(function (k) { return now.indexOf(k) < 0; }).map(function (k) { return '<details class="rule"><summary>' + esc(RU.R[k][0]) + '</summary><p>' + esc(RU.R[k][1]) + '</p></details>'; }).join('');
     openSheet(h + '<button class="btn y w" style="margin-top:14px" data-close>Retour au jeu</button>');

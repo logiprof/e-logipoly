@@ -4,7 +4,7 @@ Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 8.1
 Requires Plugins: logipoly
-Stable tag: 1.8.0
+Stable tag: 1.8.1
 License: GPLv2 or later
 
 La version entièrement virtuelle de logiPOLY : plateau, dés, pions et argent sur le téléphone, et une vue beamer pour la classe.
@@ -23,6 +23,10 @@ e-logiPOLY s'appuie entièrement sur LogiPOLY (1.9.2 ou plus récent) : mêmes p
 * Fin de partie : classement par fortune (argent + titres au prix d'achat) et PDF des questions.
 
 == Changelog ==
+
+= 1.8.1 =
+* Règles du début : bouton × à chaque étape de la présentation en 6 étapes (plus seulement « Passer » à la première) et sur la fenêtre « Les règles ». La présentation ne revient pas ensuite ; « Les règles en 6 étapes » permet de la revoir.
+* Beamer : bouton « Fermer × » sur les règles qui défilent ; « Afficher les règles » pour les remettre (choix gardé sur cet ordinateur).
 
 = 1.8.0 =
 * Fin de tour automatique : une fois la case jouée (question répondue, entreprise achetée ou non, taxe, carte), un décompte de 10 secondes s'affiche sur « Fin de mon tour », puis le tour passe tout seul. Gérer ses titres pendant ce temps relance le décompte ; pas de fin automatique avec une dette à régler.
