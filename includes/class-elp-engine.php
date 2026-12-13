@@ -458,7 +458,12 @@ class ELP_Engine {
 		}
 		$this->s['phase'] = $this->s['rejouer'] ? 'lancer' : 'fin';
 		$this->s['rejouer'] = false;
+		// Fin de tour automatique : 10 s après la dernière action (question répondue, achat, case jouée).
+		$this->s['fin_auto'] = 'fin' === $this->s['phase'] ? time() + self::FIN_AUTO_S : 0;
 	}
+
+	/** Secondes avant la fin de tour automatique. */
+	const FIN_AUTO_S = 10;
 
 	private function land_titre( $id, $c ) {
 		$owners = $this->owners();
@@ -1342,6 +1347,9 @@ class ELP_Engine {
 		$p    = $this->s['p'];
 		if ( $mine ) {
 			$this->s['actif'] = time();
+			if ( 'fin' === $this->s['phase'] && ! empty( $this->s['fin_auto'] ) && ! in_array( $op, array( 'fin_tour', 'vu' ), true ) ) {
+				$this->s['fin_auto'] = time() + self::FIN_AUTO_S; // Il gère ses titres : le décompte repart.
+			}
 		}
 		switch ( $op ) {
 			case 'vu':
@@ -1574,6 +1582,17 @@ class ELP_Engine {
 					}
 					return true;
 			}
+		}
+		// Fin de tour automatique, 10 s après la dernière action (sauf dette à régler).
+		$fa = (int) ( $this->s['fin_auto'] ?? 0 );
+		if ( ! $p && 'fin' === $this->s['phase'] && $fa && $now >= $fa ) {
+			$cur = $this->current();
+			if ( $this->argent( $cur ) >= 0 ) {
+				$this->log( $this->name( $cur ) . ' : fin du tour automatique.' );
+				$this->next_turn();
+				return true;
+			}
+			$this->s['fin_auto'] = 0;
 		}
 		// Joueur inactif : son tour passe.
 		if ( ! $p && $now - (int) $this->s['actif'] >= self::INACTIF_S && ! $this->is_bot( $this->current() ) ) {
@@ -1818,6 +1837,7 @@ class ELP_Engine {
 			'statut'  => $this->s['statut'],
 			'tour'    => $this->current(),
 			'phase'   => $this->s['phase'],
+			'fin_auto' => 'fin' === $this->s['phase'] ? (int) ( $this->s['fin_auto'] ?? 0 ) : 0,
 			'qok'     => ! empty( $this->s['qok'] ),
 			'des'     => $this->s['des'],
 			'joueurs' => $players,

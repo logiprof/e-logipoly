@@ -204,7 +204,7 @@
     offset = d.now - Date.now() / 1000;
     var prevTour = D ? D.tour : 0;
     D = d;
-    var s = JSON.stringify([d.statut, d.tour, d.phase, d.des, d.joueurs, d.props, d.p, d.dernier, d.corr ? [d.corr.n, d.corr.fin > now(), (d.corr.vus || []).length] : 0, d.offres, d.moi, d.effets, d.log && d.log[0]]);
+    var s = JSON.stringify([d.statut, d.tour, d.phase, d.fin_auto, d.des, d.joueurs, d.props, d.p, d.dernier, d.corr ? [d.corr.n, d.corr.fin > now(), (d.corr.vus || []).length] : 0, d.offres, d.moi, d.effets, d.log && d.log[0]]);
     if (s !== sig || force) { sig = s; render(); }
     if (d.statut === 'jeu' && d.tour === me() && prevTour !== me() && prevTour) {
       toast('C’est à toi de jouer !');
@@ -257,7 +257,7 @@
       boardSig = bsig;
     }
     var bb = root.querySelector('.elp-board');
-    if (bb) { B.placePawns(bb, D, me()); B.showRoll(bb, D, rollLabel(), now()); }
+    if (bb) { B.placePawns(bb, D, me()); }
     if (big) updateBig();
     Object.keys(keep).forEach(function (k) { var el = root.querySelector('[data-keep="' + k + '"]'); if (el && keep[k] !== '') el.value = keep[k]; });
     var seen = false; try { seen = !!localStorage.getItem(introKey()); } catch (er) { seen = true; }
@@ -303,10 +303,20 @@
   }
   function updateBig() {
     var bd = big && big.querySelector('.elp-board');
-    if (bd) { B.placePawns(bd, D, me()); B.showRoll(bd, D, rollLabel(), now()); }
+    if (bd) { B.placePawns(bd, D, me()); } diceFx();
   }
   window.addEventListener('resize', function () { if (big) sizeBig(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && big && !sheet) closeBig(); });
+
+  /** Grands dés au milieu de l'écran du téléphone, à chaque lancer (tous les joueurs les voient). */
+  var fxEl = null;
+  function diceFx() {
+    if (!D || D.statut !== 'jeu') { if (fxEl) fxEl.hidden = true; return; }
+    if (!fxEl) { fxEl = document.createElement('div'); fxEl.className = 'rollfx'; fxEl.setAttribute('aria-live', 'polite'); fxEl.hidden = true; document.body.appendChild(fxEl); }
+    var ev = D.dernier;
+    var who = ev && ev.type === 'des' ? (ev.j === me() ? 'Tu' : nm(ev.j)) : '';
+    B.rollFx(fxEl, ev, ev && ev.type === 'des' ? who + (ev.j === me() ? ' fais ' : ' fait ') + '<b>' + (ev.des[0] + ev.des[1]) + '</b>' + (ev.des[0] === 6 && ev.des[1] === 6 ? ' · double 6 !' : '') : '', who + (ev && ev.j === me() ? ' lances' : ' lance') + ' les dés…', now(), 3.4);
+  }
 
   function rollLabel() {
     var ev = D.dernier;
@@ -401,7 +411,7 @@
       }
       return '<h2>À toi de jouer !</h2>' + (D.des && D.des[0] ? '<p>Double 6 : tu relances.</p>' : '') + (D.corr && D.corr.fin > now() ? '<button class="btn y w" disabled style="min-height:64px;font-size:18px">Lecture de la correction… ' + until(D.corr.fin) + ' s</button>' : '<button class="btn y w" data-act="lancer" style="min-height:64px;font-size:20px">Lancer les dés</button>') + idle();
     }
-    return '<h2>' + esc((caseOf(my.pos) || {}).nom || '') + '</h2><p class="muted">Tu peux gérer tes titres (onglet Mes titres) avant de passer la main.</p><button class="btn d w" data-act="fin_tour">Fin de mon tour</button>' + idle();
+    return '<h2>' + esc((caseOf(my.pos) || {}).nom || '') + '</h2><p class="muted">Tu peux gérer tes titres (onglet Mes titres) avant de passer la main.</p><button class="btn d w" data-act="fin_tour">Fin de mon tour' + (D.fin_auto && my.argent >= 0 ? ' <span class="cnt">· <b data-until="' + D.fin_auto + '">' + Math.max(0, Math.ceil(D.fin_auto - now())) + '</b> s</span>' : '') + '</button>' + (D.fin_auto && my.argent >= 0 ? '<p class="muted" style="margin:6px 0 0;text-align:center;font-size:13px">Ton tour se termine tout seul à la fin du décompte.</p>' : '') + idle();
   }
 
   function idle() {
@@ -623,7 +633,7 @@
 
   /* ---------------- Minuteries ---------------- */
 
-  setInterval(function () { var bb = root.querySelector('.elp-board'); if (bb && D) B.showRoll(bb, D, rollLabel(), now()); if (big && D) updateBig(); }, 1000);
+  setInterval(function () { diceFx(); if (big && D) updateBig(); }, 500);
 
   function tickTimers() {
     document.querySelectorAll('[data-until]').forEach(function (el) { el.textContent = Math.max(0, Math.ceil(+el.getAttribute('data-until') - now())); });

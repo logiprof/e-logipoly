@@ -45,6 +45,8 @@
     });
   }
 
+  function rollingText(pl) { var ev = pl.dernier; return ev && ev.type === 'des' ? esc(P(pl, ev.j).prenom) + ' lance les dés…' : ''; }
+
   function evText(pl) {
     var ev = pl.dernier, c = pl.corr;
     if (c && c.fin > now()) return 'Correction : ' + esc(((c.reponse || []).join(' / ')) || ((c.choix || []).filter(function (x) { return (c.bonnes || []).indexOf(x.lettre) >= 0; }).map(function (x) { return x.texte; }).join(' / ')));
@@ -81,7 +83,7 @@
       el = tmp.firstChild; boards[key] = el; boardSigs[key] = bsig;
     }
     B.placePawns(el, pl, 0);
-    B.showRoll(el, pl, evText(pl), now());
+    B.showRoll(el, pl, evText(pl), now(), rollingText(pl));
     return el;
   }
 
@@ -158,7 +160,7 @@
     document.querySelectorAll('[data-until]').forEach(function (el) { el.textContent = Math.max(0, Math.ceil(+el.getAttribute('data-until') - now())); });
   }
   setInterval(tickTimers, 500);
-  setInterval(function () { if (!D) return; document.querySelectorAll('[data-board]').forEach(function (ph) { var pl = plateau(+ph.getAttribute('data-board')), b = ph.querySelector('.elp-board'); if (pl && b) B.showRoll(b, pl, evText(pl), now()); }); }, 1000);
+  setInterval(function () { if (!D) return; document.querySelectorAll('[data-board]').forEach(function (ph) { var pl = plateau(+ph.getAttribute('data-board')), b = ph.querySelector('.elp-board'); if (pl && b) B.showRoll(b, pl, evText(pl), now(), rollingText(pl)); }); }, 500);
 
   document.addEventListener('click', function (e) {
     var t = e.target.closest('[data-view],[data-op],[data-end]');

@@ -180,7 +180,9 @@
     if (fwd >= 1 && fwd <= 12) for (var k = 1; k < fwd; k++) path.push((from + k) % 40);
     else if (back >= 1 && back <= 4) for (var b = 1; b < back; b++) path.push((from - b + 40) % 40);
     el.classList.add('walk');
+    var wait = hold - Date.now();
     (function step(i) {
+      if (i === 0 && wait > 0) { var w = wait; wait = 0; el._timer = setTimeout(function () { step(0); }, w); return; }
       if (i < path.length) {
         var c = center(path[i]);
         el.style.left = c.x + 'px'; el.style.top = c.y + 'px';
@@ -239,20 +241,39 @@
     return '<div class="elp-dice">' + dieFace(d[0]) + dieFace(d[1]) + '</div>';
   }
 
-  /** Dés au centre du plateau, quelques secondes après un lancer. */
-  function showRoll(board, st, label, nowSec) {
-    var el = board && board.querySelector('.elp-roll');
+  /* Lancer de dés animé : les dés tremblent de gauche à droite en changeant de face (SHAKE_MS),
+     puis s'arrêtent sur le résultat. Les pions attendent la fin de l'animation pour avancer. */
+  var SHAKE_MS = 1400, hold = 0, started = {};
+  function rnd() { return 1 + Math.floor(Math.random() * 6); }
+  function rollFx(el, ev, label, rolling, nowSec, keepS) {
     if (!el) return;
-    var ev = st.dernier;
-    if (ev && ev.type === 'des' && nowSec - ev.t < 6) {
-      el.hidden = false;
-      el.innerHTML = dice(ev.des) + '<span>' + label + '</span>';
-    } else {
-      el.hidden = true;
-    }
+    if (!ev || ev.type !== 'des' || nowSec - ev.t > (keepS || 6)) { el.hidden = true; el.removeAttribute('data-k'); el.classList.remove('shaking'); return; }
+    var key = ev.t + '|' + ev.j + '|' + ev.des.join('');
+    if (el.getAttribute('data-k') === key) return;
+    el.setAttribute('data-k', key);
+    el.hidden = false;
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!started[key]) started[key] = (reduce || nowSec - ev.t > 4) ? -1 : Date.now();
+    var t0 = started[key];
+    function final() { document.body.classList.remove('elp-rolling'); el.classList.remove('shaking'); el.innerHTML = '<div class="elp-dice land">' + dieFace(ev.des[0]) + dieFace(ev.des[1]) + '</div><span>' + label + '</span>'; }
+    if (t0 < 0 || Date.now() - t0 >= SHAKE_MS) { final(); return; }
+    hold = Math.max(hold, t0 + SHAKE_MS);
+    el.classList.add('shaking');
+    document.body.classList.add('elp-rolling'); // Le résultat (case d'arrivée, achat…) reste caché pendant l'animation.
+    (function spin() {
+      if (el.getAttribute('data-k') !== key) return;
+      if (Date.now() - t0 >= SHAKE_MS) { final(); return; }
+      el.innerHTML = '<div class="elp-dice">' + dieFace(rnd()) + dieFace(rnd()) + '</div><span>' + (rolling || '') + '</span>';
+      setTimeout(spin, 120);
+    })();
+  }
+
+  /** Dés au centre du plateau, quelques secondes après un lancer (beamer). */
+  function showRoll(board, st, label, nowSec, rolling) {
+    rollFx(board && board.querySelector('.elp-roll'), st.dernier, label, rolling, nowSec, 6);
   }
 
   function icon(name, size) { return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICON[name] || '').replace(/"C"/g, '"currentColor"') + '</svg>'; }
 
-  window.ELPBoard = { render: render, placePawns: placePawns, paint: paint, fit: fit, dice: dice, die: dieFace, showRoll: showRoll, icon: icon, esc: esc, center: center };
+  window.ELPBoard = { render: render, placePawns: placePawns, paint: paint, fit: fit, dice: dice, die: dieFace, showRoll: showRoll, rollFx: rollFx, icon: icon, esc: esc, center: center };
 })();

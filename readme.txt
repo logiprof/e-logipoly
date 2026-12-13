@@ -4,7 +4,7 @@ Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 8.1
 Requires Plugins: logipoly
-Stable tag: 1.7.0
+Stable tag: 1.8.0
 License: GPLv2 or later
 
 La version entièrement virtuelle de logiPOLY : plateau, dés, pions et argent sur le téléphone, et une vue beamer pour la classe.
@@ -23,6 +23,10 @@ e-logiPOLY s'appuie entièrement sur LogiPOLY (1.9.2 ou plus récent) : mêmes p
 * Fin de partie : classement par fortune (argent + titres au prix d'achat) et PDF des questions.
 
 == Changelog ==
+
+= 1.8.0 =
+* Fin de tour automatique : une fois la case jouée (question répondue, entreprise achetée ou non, taxe, carte), un décompte de 10 secondes s'affiche sur « Fin de mon tour », puis le tour passe tout seul. Gérer ses titres pendant ce temps relance le décompte ; pas de fin automatique avec une dette à régler.
+* Dés plus grands et animés : à chaque lancer, deux grands dés apparaissent sur tous les téléphones ; ils tremblent de gauche à droite en changeant de face (1,4 s), puis s'arrêtent sur le résultat (« Tu fais 7 »). La case d'arrivée et le pion attendent la fin de l'animation. Au beamer, dés plus grands et même animation au centre du plateau.
 
 = 1.7.0 =
 * Espace enseignant e-logiPOLY : code court [elogipoly_enseignant] à placer sur une page, et menu « e-logiPOLY » dans l'administration. Mes parties (plateaux avec code, joueurs et état ; Vue beamer, Résultats, Fiches A4, Modifier, Terminer, Supprimer), Nouvelle partie (e-logiPOLY choisi d'avance), Parties en ligne (suivi, modules, PDF, Fermer), Guide. Chaque enseignant voit ses parties ; un administrateur les voit toutes.
