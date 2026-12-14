@@ -296,3 +296,17 @@ input,select,textarea{font-size:16px}
 .bq .qcontent td,.bq .qcontent th{border-color:rgba(255,255,255,.4)}
 .bcorr .qcontent{font-size:18px}
 .title-card .top{display:block}
+/* 1.9.2 : couleurs du pion sans bouton radio visible (rien ne sort du cadre), pas de zoom */
+.colors{grid-template-columns:repeat(auto-fill,minmax(92px,1fr))}
+.colors label{position:relative;min-width:0;padding:10px 8px;gap:8px;cursor:pointer;overflow:hidden;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+.colors input{position:absolute;opacity:0;width:1px;height:1px;min-height:0;margin:0;padding:0;border:0;pointer-events:none}
+.colors .dot{width:18px;height:18px;flex:none}
+.colors label:has(input:checked){border-color:var(--anth);background:#FFF7B3;box-shadow:inset 0 0 0 1px var(--anth)}
+.colors label:has(input:checked) .dot{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--anth)}
+.colors label:has(input:focus-visible){outline:3px solid var(--jaune)}
+.card,.join,.row{min-width:0}
+.card{overflow-wrap:anywhere}
+.row{flex-wrap:wrap}
+html,body{overflow-x:hidden;max-width:100%}
+.colors label.sel{border-color:var(--anth);background:#FFF7B3;box-shadow:inset 0 0 0 1px var(--anth)}
+.colors label.sel .dot{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--anth)}

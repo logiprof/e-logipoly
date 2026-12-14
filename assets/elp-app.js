@@ -846,6 +846,23 @@
   /* ---------------- Démarrage ---------------- */
   /* 1.9.0 : pas de zoom (pincer) ; toucher deux fois : bloqué par « touch-action: manipulation » (elp.css). */
   ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (ev) { document.addEventListener(ev, function (e) { e.preventDefault(); }, { passive: false }); });
+  /* Pas de zoom, même sur iPhone (Safari ignore user-scalable=no) : pincer bloqué, zoom remis à 1 s'il arrive quand même. */
+  document.addEventListener('touchmove', function (e) { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+  (function () {
+    var vv = window.visualViewport, m = document.querySelector('meta[name=viewport]');
+    if (!vv || !m) return;
+    var base = m.getAttribute('content'), t = null;
+    vv.addEventListener('resize', function () {
+      if (vv.scale <= 1.01) return;
+      clearTimeout(t);
+      t = setTimeout(function () { m.setAttribute('content', base + ', minimum-scale=1'); setTimeout(function () { m.setAttribute('content', base); }, 60); }, 120);
+    });
+  })();
+  document.addEventListener('change', function (e) {
+    var t = e.target; if (!t || t.name !== 'couleur') return;
+    document.querySelectorAll('.colors label').forEach(function (l) { l.classList.toggle('sel', !!(l.querySelector('input') || {}).checked); });
+  });
+
   document.addEventListener('touchmove', function (e) { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
 
   if (C.code && C.code !== S.code) { S = { code: C.code }; save(); }
