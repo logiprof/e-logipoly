@@ -391,10 +391,11 @@ class ELP_Rest {
 	 * ou on répondrait une deuxième fois en connaissant la réponse). '' : ne s'annule pas.
 	 */
 	private static function undo_kind( $op ) {
-		if ( in_array( $op, array( 'acheter', 'passer', 'hypothequer', 'lever', 'offre', 'offre_rep', 'choix', 'code', 'fin_tour', 'quarantaine' ), true ) ) {
+		if ( in_array( $op, array( 'passer', 'hypothequer', 'lever', 'offre', 'offre_rep', 'demande', 'contre', 'choix', 'code', 'fin_tour', 'quarantaine' ), true ) ) {
 			return 'joueur';
 		}
-		if ( in_array( $op, array( 'lancer', 'choisir', 'repondu', 'vote', 'encherir', 'je_reponds', 'faillite' ), true ) ) {
+		// 1.10.0 : « acheter » tire une question (entreprise) : seul l'enseignant l'annule.
+		if ( in_array( $op, array( 'acheter', 'lancer', 'choisir', 'repondu', 'vote', 'encherir', 'je_reponds', 'faillite' ), true ) ) {
 			return 'enseignant';
 		}
 		return '';
@@ -421,6 +422,10 @@ class ELP_Rest {
 				return 'offre de ' . $titre( $a['titre'] ?? 0 );
 			case 'offre_rep':
 				return 'réponse de ' . $nom . ' à une offre';
+			case 'demande':
+				return 'demande d’achat de ' . $titre( $a['titre'] ?? 0 );
+			case 'contre':
+				return 'contre-offre de ' . $nom;
 			case 'choix':
 				return 'choix de ' . $nom . ' (carte Chance)';
 			case 'code':

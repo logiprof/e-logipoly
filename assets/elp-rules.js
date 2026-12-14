@@ -6,7 +6,7 @@
     depart: ['Le départ', 'Chaque joueur commence sur GO avec 1 500 $. On joue dans l’ordre d’inscription. Ton téléphone t’avertit quand c’est ton tour.'],
     tour: ['Ton tour', 'Touche « Lancer les dés » : ton pion avance tout seul du total des deux dés. Fais ce que demande la case, puis touche « Fin de mon tour ». Un double 6 te fait rejouer une fois.'],
     go: ['La case GO', 'Chaque fois que ton pion passe sur GO ou s’y arrête, la banque te verse 200 $.'],
-    achat: ['Acheter', 'Une entreprise ou un service sans propriétaire s’achète au prix écrit sur la case. Si tu ne l’achètes pas, il est mis aux enchères pour les autres joueurs.'],
+    achat: ['Acheter', 'Une entreprise sans propriétaire : pour l’acheter, tu réponds à une question. Juste : tu paies la moitié du prix ; faux : le prix plein. Un service s’achète au prix écrit sur la case, sans question. Si tu n’achètes pas, le titre est mis aux enchères (sans question : le gagnant paie son offre).'],
     enchere: ['Les enchères', 'Elles durent 30 secondes. Chaque offre doit être plus haute que la précédente, sans dépasser ton argent. Le meilleur enchérisseur paie son offre à la banque et reçoit le titre. Sans offre, le titre reste à la banque.'],
     loyer: ['Chez un concurrent', 'Sur l’entreprise d’un concurrent, tu tires une Carte Question. Réponse juste : tu ne paies rien. Réponse fausse : tu paies au propriétaire les frais logistiques de son titre.'],
     proprio: ['Le propriétaire répond', 'Pendant 5 secondes avant la question, le propriétaire peut toucher « Je réponds à sa place ». S’il répond juste, le visiteur lui paie ses frais. S’il se trompe, il verse 100 $ au visiteur.'],
@@ -24,7 +24,7 @@
     express: ['La Livraison express', 'Ton pion avance jusqu’à GO, sans toucher les 200 $.'],
     taxe: ['Les taxes', 'Tu paies à la banque le montant de la case : Écotaxe 50 $, Taxe RPLP 150 $, Taxe de transit 50 $.'],
     hypotheque: ['L’hypothèque', 'Hypothèque une entreprise : la banque te verse sa valeur hypothécaire, mais elle ne rapporte plus de frais. Pour lever l’hypothèque, tu paies sa valeur plus 50 $. Les services ne s’hypothèquent pas.'],
-    offre: ['Vendre un titre', 'Tu peux proposer un de tes titres à un autre joueur, au prix que tu choisis. Il accepte ou refuse sur son téléphone.'],
+    offre: ['Vendre ou acheter un titre', 'Tu peux proposer un de tes titres à un autre joueur, ou demander à acheter le titre d’un autre joueur (onglet Joueurs), au prix que tu choisis. Celui qui reçoit l’offre accepte, refuse ou fait une contre-offre.'],
     dette: ['Les dettes', 'Si ton argent passe sous 0, tu dois rembourser avant de jouer : hypothèque des entreprises ou vends des titres. Si c’est impossible, déclare faillite : tes titres reviennent à la banque et tu quittes la partie.'],
     inactif: ['Joueur absent', 'Après 2 minutes sans action, le tour passe au joueur suivant.'],
     fin: ['La fin de la partie', 'L’enseignant termine la partie. Le classement compte la fortune : argent plus titres au prix d’achat. Chacun peut télécharger le PDF des questions de la partie.']

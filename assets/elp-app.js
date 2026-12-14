@@ -268,7 +268,7 @@
     if (D.statut !== 'attente') {
       var nOff = (D.offres || []).filter(function (o) { return o.a === me(); }).length;
       h += '<nav class="tabs" aria-label="Sections">' + [['plateau', 'Plateau'], ['titres', 'Mes titres'], ['cartes', 'Cartes'], ['joueurs', 'Joueurs'], ['journal', 'Journal']].map(function (t) {
-        var badge = t[0] === 'titres' && nOff ? '<span class="badge">' + nOff + '</span>' : (t[0] === 'cartes' && D.moi.cartes.length ? '<span class="badge" style="background:var(--q)">' + D.moi.cartes.length + '</span>' : '');
+        var badge = (t[0] === 'titres' || t[0] === 'joueurs') && nOff ? '<span class="badge">' + nOff + '</span>' : (t[0] === 'cartes' && D.moi.cartes.length ? '<span class="badge" style="background:var(--q)">' + D.moi.cartes.length + '</span>' : '');
         return '<button data-tab="' + t[0] + '"' + (tab === t[0] ? ' aria-current="page"' : '') + '>' + t[1] + badge + '</button>';
       }).join('') + '</nav>';
     }
@@ -376,11 +376,18 @@
     return h;
   }
 
+  // 1.10.0 : offres reçues : vente proposée, ou demande d'achat ; accepter, refuser ou contre-offre.
   function offresBanner() {
     return (D.offres || []).filter(function (o) { return o.a === me(); }).map(function (o) {
-      var c = cases[caseIndexOfTitre(o.titre)] || {};
-      return '<div class="banner"><b>' + nm(o.de) + '</b> te propose <b>' + esc(c.nom) + '</b> pour <b>' + o.prix + ' $</b>.<div class="row" style="margin-top:8px"><button class="btn ok sm" data-act="offre_rep" data-a=\'{"offre":' + o.id + ',"ok":1}\'>Acheter</button><button class="btn sm" data-act="offre_rep" data-a=\'{"offre":' + o.id + ',"ok":0}\'>Refuser</button></div></div>';
+      var c = cases[caseIndexOfTitre(o.titre)] || {}, achat = o.sens === 'achat';
+      var txt = achat ? '<b>' + nm(o.de) + '</b> veut acheter ton titre <b>' + esc(c.nom) + '</b> pour <b>' + o.prix + ' $</b>.' : '<b>' + nm(o.de) + '</b> te propose <b>' + esc(c.nom) + '</b> pour <b>' + o.prix + ' $</b>.';
+      if (o.avant) txt += ' <span class="muted">(contre-offre : avant ' + o.avant + ' $)</span>';
+      return '<div class="banner offre">' + txt + '<div class="row" style="margin-top:8px"><button class="btn ok sm" data-act="offre_rep" data-a=\'{"offre":' + o.id + ',"ok":1}\'>' + (achat ? 'Vendre' : 'Acheter') + '</button><button class="btn sm" data-contre="' + o.id + '">Contre-offre</button><button class="btn sm" data-act="offre_rep" data-a=\'{"offre":' + o.id + ',"ok":0}\'>Refuser</button></div></div>';
     }).join('');
+  }
+  function sentLine(o) {
+    var c = cases[caseIndexOfTitre(o.titre)] || {};
+    return '<div class="banner">' + (o.sens === 'achat' ? 'Demande envoyée à ' + nm(o.a) + ' : tu veux acheter ' : 'Offre envoyée à ' + nm(o.a) + ' : ') + esc(c.nom) + ' pour ' + o.prix + ' $. <button class="btn sm" data-act="offre_rep" data-a=\'{"offre":' + o.id + ',"ok":0}\'>Retirer</button></div>';
   }
 
   function caseIndexOfTitre(tid) { for (var i = 0; i < cases.length; i++) if (cases[i].titre === tid) return i; return 0; }
@@ -397,14 +404,16 @@
     if (p) {
       var c = caseOf(p.case) || {};
       if (p.type === 'achat') {
-        if (p.j !== id) return '<h2>' + nm(p.j) + ' est sur ' + esc(c.nom) + '</h2><p>Achète-t-il pour ' + c.prix + ' $ ?</p>';
+        var svc = c.kind === 'service', half = Math.floor(c.prix / 2);
+        if (p.j !== id) return '<h2>' + nm(p.j) + ' est sur ' + esc(c.nom) + '</h2><p>' + (svc ? 'Achète-t-il pour ' + c.prix + ' $ ?' : 'L’achète-t-il ? Avec une question : juste ' + half + ' $, faux ' + c.prix + ' $.') + '</p>';
         var codes = D.moi.cartes;
         var liq = codes.some(function (k) { return k.kind === 'liquidation'; }), rem = codes.some(function (k) { return k.kind === 'remise'; });
         return '<h2>' + esc(c.nom) + ' est libre</h2><div class="tcard-buy">' + titleCard({ nom: c.nom, couleur: c.couleur, type: c.kind === 'service' ? 'service' : 'entreprise', groupe: c.groupe, prix: c.prix, frais: c.frais, frais_base: c.frais, hypotheque: c.hypo || Math.round(c.prix / 2), logo: c.logo, bareme: '50,100,150,200,250' }, true) + '</div>' +
-          '<button class="btn y w" data-act="acheter"' + (my.argent < c.prix ? ' disabled' : '') + '>Acheter pour ' + c.prix + ' $</button>' +
+          (svc ? '<button class="btn y w" data-act="acheter"' + (my.argent < c.prix ? ' disabled' : '') + '>Acheter pour ' + c.prix + ' $</button>' :
+            '<div class="buyq"><p>Pour l’acheter, réponds à une question :</p><ul><li>juste : moitié prix, <b>' + half + ' $</b></li><li>faux : prix plein, <b>' + c.prix + ' $</b></li></ul>' + (my.argent < c.prix && my.argent >= half ? '<p class="muted">Attention : tu as ' + my.argent + ' $. Si tu te trompes, tu auras une dette.</p>' : '') + '<button class="btn y w" data-act="acheter"' + (my.argent < half ? ' disabled' : '') + '>J’achète : Carte Question</button></div>') +
           (liq ? '<button class="btn q w" data-act="acheter" data-a=\'{"code":"liquidation"}\'>Liquidation de stock : ' + Math.ceil(c.prix / 2) + ' $</button>' : '') +
           (rem ? '<button class="btn q w" data-act="acheter" data-a=\'{"code":"remise"}\'>Remise fournisseur : ' + Math.max(0, c.prix - 100) + ' $</button>' : '') +
-          '<button class="btn w" data-act="passer">Ne pas acheter (enchères)</button>';
+          '<button class="btn w" data-act="passer">Ne pas acheter (enchères, sans question)</button>';
       }
       if (p.type === 'enchere') {
         var best = p.best ? nm(p.best) + ' : <b>' + p.m + ' $</b>' : 'aucune offre';
@@ -459,7 +468,7 @@
 
   function questionPanel(p) {
     var id = me(), duel = p.duel && p.duel.length;
-    var who = duel ? 'Duel : ' + p.duel.map(nm).join(' contre ') : nm(p.qui) + ' répond';
+    var who = duel ? 'Duel : ' + p.duel.map(nm).join(' contre ') : nm(p.qui) + ' répond' + (p.ctx && p.ctx.k === 'achat' ? ' · achat de ' + esc(p.ctx.nom) + ' (juste ' + Math.floor(p.ctx.prix / 2) + ' $, faux ' + p.ctx.prix + ' $)' : '');
     if (p.phase === 'vote') {
       if ((p.votants || []).indexOf(id) >= 0 && !p.voted) return '<h2>À toi de voter</h2><p>' + nm(p.qui) + ' a répondu. Sa réponse est-elle juste ?</p><button class="btn q w" data-sheet="q">Voir la réponse et voter</button>';
       return '<h2>Vote en cours</h2><p>' + (p.nvotes || 0) + ' vote(s) · fin dans ' + until(p.fin) + ' s</p>';
@@ -473,7 +482,7 @@
   function titresView() {
     var ts = D.moi.titres, h = offresBanner();
     var sent = (D.offres || []).filter(function (o) { return o.de === me(); });
-    h += sent.map(function (o) { return '<div class="banner">Offre envoyée à ' + nm(o.a) + ' : ' + esc(cases[caseIndexOfTitre(o.titre)].nom) + ' pour ' + o.prix + ' $. <button class="btn sm" data-act="offre_rep" data-a=\'{"offre":' + o.id + ',"ok":0}\'>Retirer</button></div>'; }).join('');
+    h += sent.map(sentLine).join('');
     h += ruleBox(['groupe', 'hypotheque', 'offre']);
     if (!ts.length) return h + '<p class="card">Tu n’as encore aucun titre. Achète une entreprise libre quand ton pion s’y arrête.</p>';
     return h + '<div class="tcards" style="margin-top:10px">' + ts.map(titleCard).join('') + '</div>';
@@ -526,10 +535,22 @@
     return ruleBox(['codes']) + '<div class="list">' + ks.map(function (k) { return '<div class="card"><h3 style="font-size:16px">' + esc(k.titre) + '</h3><p style="margin:6px 0">' + esc(k.texte) + '</p>' + (k.aide ? '<p class="pill" style="background:var(--qbg)">' + esc(k.aide) + '</p>' : '') + '</div>'; }).join('') + '</div>';
   }
 
+  // 1.10.0 : les titres de chaque joueur ; demander à acheter le titre d'un autre joueur.
+  function titresDe(jid) {
+    var out = [];
+    Object.keys(D.props || {}).forEach(function (i) { var pr = D.props[i]; if (pr.o === jid) out.push({ i: +i, c: cases[+i] || {}, h: pr.h }); });
+    return out.sort(function (a, b) { return a.i - b.i; });
+  }
   function joueursView() {
     var js = D.joueurs.slice().sort(function (a, b) { return (a.elim - b.elim) || (b.fortune - a.fortune); });
-    return '<div class="plist">' + js.map(function (j) {
-      return '<div class="prow' + (j.id === D.tour ? ' cur' : '') + (j.elim ? ' out' : '') + '"><span class="dot" style="background:' + j.couleur + '"></span><span class="nm">' + esc(j.prenom) + '<small>' + esc((caseOf(j.pos) || {}).nom || '') + (j.qin ? ' · quarantaine' : '') + (j.skip ? ' · passe son tour' : '') + (j.bot ? ' · ordinateur' : (j.enligne ? '' : ' · hors ligne')) + '</small></span><span style="text-align:right"><span class="money' + (j.argent < 0 ? ' neg' : '') + '">' + j.argent + ' $</span><br><span class="muted" style="font-size:12px">fortune ' + j.fortune + ' $ · ' + j.titres + ' titres</span></span></div>';
+    var sent = (D.offres || []).filter(function (o) { return o.de === me(); });
+    return offresBanner() + sent.map(sentLine).join('') + '<div class="plist">' + js.map(function (j) {
+      var ts = titresDe(j.id), mine = j.id === me(), canAsk = !mine && !j.elim && D.statut === 'jeu' && !(P(me()) || {}).elim;
+      var tl = ts.length ? '<div class="ptitres">' + ts.map(function (t) {
+        var c = t.c, tag = c.kind === 'service' ? 'Service' : (c.groupe || '');
+        return '<' + (canAsk ? 'button data-demande="' + c.titre + '"' : 'span') + ' class="pt' + (t.h ? ' hyp' : '') + '"><i style="background:' + (c.kind === 'service' ? '#8A8F98' : c.couleur) + '"></i><b>' + esc(c.nom) + '</b><small>' + esc(tag) + (t.h ? ' · hypothéquée' : '') + '</small>' + (canAsk ? '<em>Acheter ?</em>' : '') + '</' + (canAsk ? 'button' : 'span') + '>';
+      }).join('') + '</div>' : '';
+      return '<div class="pblock"><div class="prow' + (j.id === D.tour ? ' cur' : '') + (j.elim ? ' out' : '') + '"><span class="dot" style="background:' + j.couleur + '"></span><span class="nm">' + esc(j.prenom) + '<small>' + esc((caseOf(j.pos) || {}).nom || '') + (j.qin ? ' · quarantaine' : '') + (j.skip ? ' · passe son tour' : '') + (j.bot ? ' · ordinateur' : (j.enligne ? '' : ' · hors ligne')) + '</small></span><span style="text-align:right"><span class="money' + (j.argent < 0 ? ' neg' : '') + '">' + j.argent + ' $</span><br><span class="muted" style="font-size:12px">fortune ' + j.fortune + ' $ · ' + j.titres + ' titres</span></span></div>' + tl + '</div>';
     }).join('') + '</div>' + (D.statut !== 'fin' && !(P(me()) || {}).elim ? '<button class="btn w" style="margin-top:16px" data-go="quitter">Quitter la partie</button>' : '');
   }
 
@@ -700,6 +721,18 @@
       '<label for="op" style="display:block;margin-top:10px"><b>Prix ($)</b></label><input id="op" type="number" inputmode="numeric" min="0" step="10" value="' + t.prix + '"><div class="row" style="margin-top:12px"><button class="btn y" data-sendoffer="' + tid + '">Envoyer l’offre</button><button class="btn" data-close>Annuler</button></div>');
   }
 
+  /** Demande d'achat du titre d'un autre joueur, ou contre-offre (prix). */
+  function demandeSheet(tid) {
+    var i = caseIndexOfTitre(tid), c = cases[i] || {}, o = (D.props || {})[i] || {};
+    openSheet('<h2>Acheter ' + esc(c.nom) + '</h2><p>Titre de <b>' + nm(o.o) + '</b>' + (o.h ? ' (hypothéqué)' : '') + '. Prix d’achat à la banque : ' + c.prix + ' $. Propose un prix : ' + nm(o.o) + ' peut accepter, refuser ou faire une contre-offre.</p>' +
+      '<label for="dp"><b>Ton prix ($)</b></label><input id="dp" type="number" inputmode="numeric" min="0" step="10" value="' + c.prix + '"><p class="muted">Tu as ' + (P(me()) || {}).argent + ' $.</p><div class="row" style="margin-top:12px"><button class="btn y" data-senddemande="' + tid + '">Envoyer la demande</button><button class="btn" data-close>Annuler</button></div>');
+  }
+  function contreSheet(oid) {
+    var o = (D.offres || []).filter(function (x) { return x.id === oid; })[0]; if (!o) return;
+    var c = cases[caseIndexOfTitre(o.titre)] || {};
+    openSheet('<h2>Contre-offre</h2><p>' + esc(c.nom) + ' : ' + nm(o.de) + ' propose ' + o.prix + ' $. Quel prix proposes-tu ?</p><label for="cp"><b>Ton prix ($)</b></label><input id="cp" type="number" inputmode="numeric" min="0" step="10" value="' + o.prix + '"><div class="row" style="margin-top:12px"><button class="btn y" data-sendcontre="' + oid + '">Envoyer</button><button class="btn" data-close>Annuler</button></div>');
+  }
+
   function hotlineSheet() {
     var others = D.joueurs.filter(function (j) { return j.id !== me() && !j.elim; });
     openSheet('<h2>Hotline logistique</h2><p>Qui t’aide ? Il voit la question sur son téléphone. Si ta réponse est juste, tu lui verses 50 $.</p><div class="opts">' + others.map(function (j) { return '<button class="btn" data-act="code" data-a=\'{"kind":"hotline","aide":' + j.id + '}\'>' + esc(j.prenom) + '</button>'; }).join('') + '</div>');
@@ -831,6 +864,10 @@
     if (t.dataset.bidplus) { var bi = document.getElementById('bid'); bi.value = Math.max(+bi.value || 0, (D.p.m || 0)) + (+t.dataset.bidplus); return; }
     if (t.dataset.bid) { act('encherir', { m: +document.getElementById('bid').value }); return; }
     if (t.dataset.titrechoix) { var v2 = document.getElementById('v2'); closeSheet(); act('choix', { v: +t.dataset.titrechoix, v2: v2 ? +v2.value : 0 }); return; }
+    if (t.dataset.demande) { demandeSheet(+t.dataset.demande); return; }
+    if (t.dataset.contre) { contreSheet(+t.dataset.contre); return; }
+    if (t.dataset.senddemande) { var dq = { titre: +t.dataset.senddemande, prix: +document.getElementById('dp').value }; closeSheet(); act('demande', dq); return; }
+    if (t.dataset.sendcontre) { var cq = { offre: +t.dataset.sendcontre, prix: +document.getElementById('cp').value }; closeSheet(); act('contre', cq); return; }
     if (t.dataset.sendoffer) { var a = { titre: +t.dataset.sendoffer, a: +document.getElementById('oj').value, prix: +document.getElementById('op').value }; closeSheet(); act('offre', a); return; }
     if (t.dataset.act) {
       if (t.dataset.confirm && !window.confirm(t.dataset.confirm)) return;

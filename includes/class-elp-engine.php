@@ -764,7 +764,7 @@ class ELP_Engine {
 			return;
 		}
 		// Seconde chance : nouvelle question après une erreur (pas en duel).
-		if ( ! $juste && ! $q['duel'] && empty( $q['ctx']['seconde'] ) && ELP_Cards::consume( $q['qui'], 'seconde' ) ) {
+		if ( ! $juste && ! $q['duel'] && empty( $q['ctx']['seconde'] ) && 'achat' !== ( $q['ctx']['k'] ?? '' ) && ELP_Cards::consume( $q['qui'], 'seconde' ) ) {
 			$this->record( $q, false, $q['qui'] );
 			$this->log( $this->name( $q['qui'] ) . ' utilise « Seconde chance » : nouvelle question.' );
 			$ctx            = $q['ctx'];
@@ -857,6 +857,19 @@ class ELP_Engine {
 	private function consequence( $ctx, $juste, $qui, $q ) {
 		$cur = $this->current();
 		switch ( $ctx['k'] ?? '' ) {
+			case 'achat':
+				$owners = $this->owners();
+				if ( ! empty( $owners[ (int) $ctx['titre'] ]['owner'] ) ) {
+					break;
+				}
+				$prix = $juste ? (int) floor( (int) $ctx['prix'] / 2 ) : (int) $ctx['prix'];
+				$this->pay( $qui, 0, $prix, 'achat de ' . $ctx['nom'] . ( $juste ? ' à moitié prix' : ' au prix plein' ) );
+				$this->give_title( (int) $ctx['titre'], $qui );
+				$this->event( array( 'type' => 'achat', 'j' => $qui, 'case' => (int) $ctx['case'] ) );
+				if ( $this->argent( $qui ) < 0 ) {
+					$this->log( $this->name( $qui ) . ' a une dette de ' . -$this->argent( $qui ) . ' $ : hypothèque ou vends des titres.' );
+				}
+				break;
 			case 'loyer':
 				$v = (int) $ctx['visiteur'];
 				$o = (int) $ctx['owner'];
@@ -1235,6 +1248,25 @@ class ELP_Engine {
 			$prix = max( 0, $prix - 100 );
 			ELP_Cards::consume( $id, 'remise' );
 			$why = ' avec « Remise fournisseur »';
+		} elseif ( 'service' !== ( ELP_Board::get( $a['case'] )['kind'] ?? '' ) ) {
+			// 1.10.0 : entreprise libre : une question avant l'achat. Juste : moitié prix ; faux : prix plein.
+			if ( $this->argent( $id ) < (int) floor( $prix / 2 ) ) {
+				return new WP_Error( 'elp_argent', 'Tu n’as pas assez d’argent : passe, et l’entreprise sera mise aux enchères.', array( 'status' => 400 ) );
+			}
+			$c = ELP_Board::get( $a['case'] );
+			$this->log( $this->name( $id ) . ' veut acheter ' . $c['nom'] . ' : question (juste : ' . (int) floor( $prix / 2 ) . ' $, faux : ' . $prix . ' $).' );
+			$this->s['p'] = null;
+			$this->ask(
+				$id,
+				array(
+					'k'     => 'achat',
+					'case'  => (int) $a['case'],
+					'titre' => (int) $a['titre'],
+					'prix'  => $prix,
+					'nom'   => $c['nom'],
+				)
+			);
+			return true;
 		}
 		if ( $this->argent( $id ) < $prix ) {
 			return new WP_Error( 'elp_argent', 'Tu n’as pas assez d’argent : passe, et l’entreprise sera mise aux enchères.', array( 'status' => 400 ) );
@@ -1332,15 +1364,80 @@ class ELP_Engine {
 	}
 
 	/** Proposer un titre à un autre joueur, à un prix. */
+	/**
+	 * Offres entre joueurs. sens 'vente' : le propriétaire (de) propose son titre à un joueur (a).
+	 * 1.10.0 : sens 'achat' : un joueur (de) demande à acheter le titre de son propriétaire (a).
+	 * Celui qui reçoit l'offre accepte, refuse ou fait une contre-offre (nouveau prix, l'offre change de côté).
+	 */
 	public function offer( $id, $titre_id, $to, $prix ) {
 		$owners = $this->owners();
 		if ( ( $owners[ (int) $titre_id ]['owner'] ?? 0 ) !== (int) $id || ! in_array( (int) $to, $this->others( $id ), true ) ) {
 			return new WP_Error( 'elp_offre', 'Offre impossible.', array( 'status' => 400 ) );
 		}
-		++$this->s['seq'];
-		$this->s['offres'][] = array( 'id' => $this->s['seq'], 'de' => (int) $id, 'a' => (int) $to, 'titre' => (int) $titre_id, 'prix' => max( 0, (int) $prix ) );
-		$this->log( $this->name( $id ) . ' propose ' . ELP_Board::get( ELP_Board::case_of_titre( $titre_id ) )['nom'] . ' à ' . $this->name( $to ) . ' pour ' . max( 0, (int) $prix ) . ' $.' );
+		$this->add_offer( $id, $to, $titre_id, $prix, 'vente' );
+		$this->log( $this->name( $id ) . ' propose ' . $this->titre_nom( $titre_id ) . ' à ' . $this->name( $to ) . ' pour ' . max( 0, (int) $prix ) . ' $.' );
 		return true;
+	}
+
+	/** Demande d'achat : le titre d'un autre joueur, pour un prix proposé. */
+	public function ask_buy( $id, $titre_id, $prix ) {
+		$owner = (int) ( $this->owners()[ (int) $titre_id ]['owner'] ?? 0 );
+		if ( ! $owner || $owner === (int) $id || ! in_array( $owner, $this->others( $id ), true ) ) {
+			return new WP_Error( 'elp_offre', 'Ce titre n’appartient pas à un autre joueur.', array( 'status' => 400 ) );
+		}
+		if ( $this->argent( $id ) < max( 0, (int) $prix ) ) {
+			return new WP_Error( 'elp_argent', 'Tu n’as pas assez d’argent pour ce prix.', array( 'status' => 400 ) );
+		}
+		$this->add_offer( $id, $owner, $titre_id, $prix, 'achat' );
+		$this->log( $this->name( $id ) . ' veut acheter ' . $this->titre_nom( $titre_id ) . ' à ' . $this->name( $owner ) . ' pour ' . max( 0, (int) $prix ) . ' $.' );
+		return true;
+	}
+
+	/** Contre-offre : celui qui a reçu l'offre propose un autre prix ; c'est à l'autre de répondre. */
+	public function counter_offer( $id, $offre, $prix ) {
+		foreach ( $this->s['offres'] as $k => $o ) {
+			if ( (int) $o['id'] !== (int) $offre ) {
+				continue;
+			}
+			if ( (int) $o['a'] !== (int) $id ) {
+				return new WP_Error( 'elp_offre', 'Seul le joueur qui a reçu l’offre peut faire une contre-offre.', array( 'status' => 403 ) );
+			}
+			$sens = 'achat' === ( $o['sens'] ?? 'vente' ) ? 'vente' : 'achat';
+			if ( 'achat' === $sens && $this->argent( $id ) < max( 0, (int) $prix ) ) {
+				return new WP_Error( 'elp_argent', 'Tu n’as pas assez d’argent pour ce prix.', array( 'status' => 400 ) );
+			}
+			array_splice( $this->s['offres'], $k, 1 );
+			$this->add_offer( $id, (int) $o['de'], (int) $o['titre'], $prix, $sens, (int) $o['prix'] );
+			$this->log( $this->name( $id ) . ' fait une contre-offre pour ' . $this->titre_nom( $o['titre'] ) . ' : ' . max( 0, (int) $prix ) . ' $ (au lieu de ' . (int) $o['prix'] . ' $).' );
+			return true;
+		}
+		return new WP_Error( 'elp_offre', 'Offre introuvable.', array( 'status' => 404 ) );
+	}
+
+	private function add_offer( $de, $a, $titre_id, $prix, $sens, $avant = 0 ) {
+		++$this->s['seq'];
+		// Une seule offre en cours par titre et par paire de joueurs : la nouvelle remplace l'ancienne.
+		$this->s['offres'] = array_values(
+			array_filter(
+				$this->s['offres'],
+				function ( $o ) use ( $de, $a, $titre_id ) {
+					return ! ( (int) $o['titre'] === (int) $titre_id && in_array( (int) $o['de'], array( (int) $de, (int) $a ), true ) && in_array( (int) $o['a'], array( (int) $de, (int) $a ), true ) );
+				}
+			)
+		);
+		$this->s['offres'][] = array(
+			'id'    => $this->s['seq'],
+			'de'    => (int) $de,
+			'a'     => (int) $a,
+			'titre' => (int) $titre_id,
+			'prix'  => max( 0, (int) $prix ),
+			'sens'  => $sens,
+			'avant' => (int) $avant,
+		);
+	}
+
+	private function titre_nom( $titre_id ) {
+		return ELP_Board::get( ELP_Board::case_of_titre( (int) $titre_id ) )['nom'] ?? '?';
 	}
 
 	public function answer_offer( $id, $offre, $ok ) {
@@ -1351,16 +1448,21 @@ class ELP_Engine {
 			if ( (int) $o['a'] !== (int) $id && (int) $o['de'] !== (int) $id ) {
 				return new WP_Error( 'elp_offre', 'Offre introuvable.', array( 'status' => 404 ) );
 			}
-			array_splice( $this->s['offres'], $k, 1 );
 			$owners = $this->owners();
-			$nom    = ELP_Board::get( ELP_Board::case_of_titre( $o['titre'] ) )['nom'];
-			if ( $ok && (int) $o['a'] === (int) $id && ( $owners[ $o['titre'] ]['owner'] ?? 0 ) === (int) $o['de'] ) {
-				if ( $this->argent( $id ) < $o['prix'] ) {
-					return new WP_Error( 'elp_argent', 'Tu n’as pas assez d’argent.', array( 'status' => 400 ) );
+			$nom    = $this->titre_nom( $o['titre'] );
+			$achat  = 'achat' === ( $o['sens'] ?? 'vente' );
+			$seller = $achat ? (int) $o['a'] : (int) $o['de'];
+			$buyer  = $achat ? (int) $o['de'] : (int) $o['a'];
+			if ( $ok && (int) $o['a'] === (int) $id && ( $owners[ $o['titre'] ]['owner'] ?? 0 ) === $seller ) {
+				if ( $this->argent( $buyer ) < $o['prix'] ) {
+					return new WP_Error( 'elp_argent', $buyer === (int) $id ? 'Tu n’as pas assez d’argent.' : $this->name( $buyer ) . ' n’a plus assez d’argent.', array( 'status' => 400 ) );
 				}
-				$this->pay( $id, $o['de'], $o['prix'], 'achat de ' . $nom );
-				$this->give_title( $o['titre'], $id );
+				array_splice( $this->s['offres'], $k, 1 );
+				$this->pay( $buyer, $seller, $o['prix'], 'achat de ' . $nom );
+				$this->give_title( $o['titre'], $buyer );
+				$this->log( $this->name( $buyer ) . ' achète ' . $nom . ' à ' . $this->name( $seller ) . ' pour ' . (int) $o['prix'] . ' $.' );
 			} else {
+				array_splice( $this->s['offres'], $k, 1 );
 				$this->log( 'Offre pour ' . $nom . ' ' . ( (int) $o['de'] === (int) $id ? 'retirée' : 'refusée' ) . '.' );
 			}
 			return true;
@@ -1506,6 +1608,10 @@ class ELP_Engine {
 				return $this->offer( $id, (int) ( $a['titre'] ?? 0 ), (int) ( $a['a'] ?? 0 ), (int) ( $a['prix'] ?? 0 ) );
 			case 'offre_rep':
 				return $this->answer_offer( $id, (int) ( $a['offre'] ?? 0 ), ! empty( $a['ok'] ) );
+			case 'demande':
+				return $this->ask_buy( $id, (int) ( $a['titre'] ?? 0 ), (int) ( $a['prix'] ?? 0 ) );
+			case 'contre':
+				return $this->counter_offer( $id, (int) ( $a['offre'] ?? 0 ), (int) ( $a['prix'] ?? 0 ) );
 			case 'fin_tour':
 				if ( ! $mine || 'fin' !== $this->s['phase'] || $p ) {
 					return new WP_Error( 'elp_tour', 'Termine d’abord ce qui est en cours.', array( 'status' => 409 ) );
@@ -1766,7 +1872,13 @@ class ELP_Engine {
 		foreach ( $this->s['offres'] as $o ) {
 			if ( $this->is_bot( $o['a'] ) ) {
 				$c  = ELP_Board::get( ELP_Board::case_of_titre( $o['titre'] ) );
-				$ok = $o['prix'] <= (int) ( ( $c['prix'] ?? 0 ) * 0.9 ) && $this->argent( $o['a'] ) - $o['prix'] >= 200;
+				// Vente proposée à l'ordinateur : il achète si ce n'est pas cher. Demande d'achat : il vend si on paie au moins 1,5 × le prix.
+				$ok = 'achat' === ( $o['sens'] ?? 'vente' ) ? $o['prix'] >= (int) ceil( ( $c['prix'] ?? 0 ) * 1.5 ) : ( $o['prix'] <= (int) ( ( $c['prix'] ?? 0 ) * 0.9 ) && $this->argent( $o['a'] ) - $o['prix'] >= 200 );
+				if ( ! $ok && 'achat' === ( $o['sens'] ?? 'vente' ) && empty( $o['avant'] ) ) {
+					$this->counter_offer( (int) $o['a'], (int) $o['id'], (int) ceil( ( $c['prix'] ?? 0 ) * 1.5 / 10 ) * 10 );
+					$did = true;
+					break;
+				}
 				$this->answer_offer( (int) $o['a'], (int) $o['id'], $ok );
 				$did = true;
 				break;
