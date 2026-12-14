@@ -198,12 +198,28 @@
   /* ---------------- Boucle ---------------- */
 
   function stopPoll() { if (pollT) clearTimeout(pollT); pollT = null; }
+  /*
+   * 1.9.0 : quand on attend seulement l'action d'un joueur, on lit le petit fichier de révision du plateau
+   * (fichier statique, sans démarrer WordPress) et on ne demande l'état complet que s'il a changé.
+   * Pendant une question, une enchère, une correction, un décompte, ou avec l'ordinateur : état toutes les 2 s.
+   */
+  var revLast = '', revFail = 0, lastFull = 0;
+  function busyTimers(d) {
+    return !d || d.statut !== 'jeu' || d.p || d.online || (d.bots || []).length || (d.fin_auto && d.fin_auto > now() - 5) || (d.corr && d.corr.fin > now() - 2) || (d.actif && now() - d.actif > 100);
+  }
+  function revWait() {
+    if (!D || !D.rev || revFail > 3 || busyTimers(D) || Date.now() - lastFull > 15000) { poll(); return; }
+    fetch(D.rev + '?t=' + Date.now(), { cache: 'no-store', credentials: 'omit' }).then(function (r) { if (!r.ok) throw new Error('rev'); return r.text(); })
+      .then(function (t) { revFail = 0; if (t !== revLast) { revLast = t; poll(); } else pollT = setTimeout(revWait, document.hidden ? 5000 : 1500); })
+      .catch(function () { revFail++; poll(); });
+  }
   function poll(force) {
     stopPoll();
     if (!S.jeton) return;
+    lastFull = Date.now();
     api('state', { jeton: S.jeton, full: cases ? 0 : 1 }).then(function (d) {
       handle(d, force);
-      pollT = setTimeout(poll, document.hidden ? 6000 : 2000);
+      pollT = setTimeout(busyTimers(d) || !d.rev ? poll : revWait, document.hidden ? 6000 : (busyTimers(d) ? 2000 : 1500));
     }).catch(function (e) {
       if (e.status === 401 || e.status === 410 || e.status === 404) { var c = S.code; S = { code: c }; save(); viewJoin(e.message); return; }
       pollT = setTimeout(poll, 4000);
@@ -216,7 +232,7 @@
     offset = d.now - Date.now() / 1000;
     var prevTour = D ? D.tour : 0;
     D = d;
-    var s = JSON.stringify([d.statut, d.tour, d.phase, d.fin_auto, d.des, d.joueurs, d.props, d.p, d.dernier, d.corr ? [d.corr.n, d.corr.fin > now(), (d.corr.vus || []).length] : 0, d.offres, d.moi, d.effets, d.log && d.log[0]]);
+    var s = JSON.stringify([d.statut, d.tour, d.phase, d.fin_auto, d.des, d.joueurs, d.props, d.p, d.dernier, d.corr ? [d.corr.n, d.corr.fin > now(), (d.corr.vus || []).length] : 0, d.offres, d.moi, d.effets, d.log && d.log[0], d.annuler, d.fin_tour, d.manche]);
     if (s !== sig || force) { sig = s; render(); }
     if (d.statut === 'jeu' && d.tour === me() && prevTour !== me() && prevTour) {
       toast('C’est à toi de jouer !');
@@ -226,7 +242,7 @@
   }
 
   function act(op, a) {
-    if (busy) return;
+    if (busy && op !== 'choisir') return;
     busy = true;
     api('act', { jeton: S.jeton, op: op, a: a || {} }).then(function (d) { busy = false; d.now = d.now || D.now; handle(d, true); })
       .catch(function (e) { busy = false; toast(e.message); });
@@ -352,6 +368,8 @@
       return '<button class="' + (j.id === D.tour ? 'cur' : '') + (j.id === me() ? ' me' : '') + '" data-pawn="' + j.pos + '" aria-label="' + esc(j.prenom) + ', case ' + esc((caseOf(j.pos) || {}).nom || '') + '"><span class="ini" style="background:' + j.couleur + '">' + esc(j.prenom.charAt(0).toUpperCase()) + '</span>' + esc(j.prenom) + (j.id === me() ? ' (toi)' : '') + ' <small>' + esc((caseOf(j.pos) || {}).nom || '') + '</small></button>';
     }).join('') + '</div>';
     h += offresBanner();
+    if (D.fin_tour) h += '<p class="banner">Dernier tour de table : la partie se termine quand chacun a joué le même nombre de tours.</p>';
+    if (D.annuler) h += '<button class="undo" data-undo="' + D.annuler.id + '"><span aria-hidden="true">↶</span><span>Annuler : ' + esc(D.annuler.label) + '</span></button>';
     h += '<section class="turn' + (D.tour === me() ? ' mine' : '') + '" aria-live="polite">' + panel() + ruleBox(RU.forState(D, me(), cases)) + '</section>';
     var bf = (D.effets || []).filter(function (e) { return e.type === 'black_friday'; });
     if (bf.length) h += '<p class="banner">Black Friday : les frais de ' + bf.map(function (e) { return nm(e.j); }).join(', ') + ' sont doublés.</p>';
@@ -382,7 +400,7 @@
         if (p.j !== id) return '<h2>' + nm(p.j) + ' est sur ' + esc(c.nom) + '</h2><p>Achète-t-il pour ' + c.prix + ' $ ?</p>';
         var codes = D.moi.cartes;
         var liq = codes.some(function (k) { return k.kind === 'liquidation'; }), rem = codes.some(function (k) { return k.kind === 'remise'; });
-        return '<h2>' + esc(c.nom) + ' est libre</h2><p>Prix : <b>' + c.prix + ' $</b> · frais logistiques : ' + (c.kind === 'service' ? '50 à 250 $ selon le nombre de services' : c.frais + ' $') + '.</p>' +
+        return '<h2>' + esc(c.nom) + ' est libre</h2><div class="tcard-buy">' + titleCard({ nom: c.nom, couleur: c.couleur, type: c.kind === 'service' ? 'service' : 'entreprise', groupe: c.groupe, prix: c.prix, frais: c.frais, frais_base: c.frais, hypotheque: c.hypo || Math.round(c.prix / 2), logo: c.logo, bareme: '50,100,150,200,250' }, true) + '</div>' +
           '<button class="btn y w" data-act="acheter"' + (my.argent < c.prix ? ' disabled' : '') + '>Acheter pour ' + c.prix + ' $</button>' +
           (liq ? '<button class="btn q w" data-act="acheter" data-a=\'{"code":"liquidation"}\'>Liquidation de stock : ' + Math.ceil(c.prix / 2) + ' $</button>' : '') +
           (rem ? '<button class="btn q w" data-act="acheter" data-a=\'{"code":"remise"}\'>Remise fournisseur : ' + Math.max(0, c.prix - 100) + ' $</button>' : '') +
@@ -447,7 +465,7 @@
       return '<h2>Vote en cours</h2><p>' + (p.nvotes || 0) + ' vote(s) · fin dans ' + until(p.fin) + ' s</p>';
     }
     var mineQ = p.qui === id || (duel && p.duel.indexOf(id) >= 0) || p.aide === id;
-    return '<h2>' + who + '</h2><p>' + esc(p.q.texte) + '</p>' + (mineQ ? '<button class="btn q w" data-sheet="q">Ouvrir la question</button>' : '<p class="muted">Chrono : ' + until(p.fin) + ' s</p>');
+    return '<h2>' + who + '</h2><p>' + esc(p.q.contenu && isLabel(p.q.texte) ? String(p.q.contenu).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) + '…' : p.q.texte) + '</p>' + (mineQ ? '<button class="btn q w" data-sheet="q">Ouvrir la question</button>' : '<p class="muted">Chrono : ' + until(p.fin) + ' s</p>');
   }
 
   /* ---------------- Onglets ---------------- */
@@ -458,12 +476,48 @@
     h += sent.map(function (o) { return '<div class="banner">Offre envoyée à ' + nm(o.a) + ' : ' + esc(cases[caseIndexOfTitre(o.titre)].nom) + ' pour ' + o.prix + ' $. <button class="btn sm" data-act="offre_rep" data-a=\'{"offre":' + o.id + ',"ok":0}\'>Retirer</button></div>'; }).join('');
     h += ruleBox(['groupe', 'hypotheque', 'offre']);
     if (!ts.length) return h + '<p class="card">Tu n’as encore aucun titre. Achète une entreprise libre quand ton pion s’y arrête.</p>';
-    return h + '<div class="list" style="margin-top:10px">' + ts.map(function (t) {
-      return '<div class="titre"><span class="b" style="background:' + (t.type === 'service' ? '#8A8F98' : t.couleur) + '"></span><div class="c"><h3>' + esc(t.nom) + (t.hypothequee ? ' <span class="pill">hypothéquée</span>' : '') + '</h3>' +
-        '<div class="meta">Frais : <b>' + t.frais + ' $</b>' + (t.complet ? ' · groupe complet ×2' : '') + ' · prix ' + t.prix + ' $' + (t.type !== 'service' ? ' · hypothèque ' + t.hypotheque + ' $' : '') + '</div><div class="acts">' +
-        (t.type !== 'service' ? (t.hypothequee ? '<button class="btn sm" data-act="lever" data-a=\'{"titre":' + t.id + '}\'>Lever (' + (t.hypotheque + 50) + ' $)</button>' : '<button class="btn sm" data-act="hypothequer" data-a=\'{"titre":' + t.id + '}\'>Hypothéquer (+' + t.hypotheque + ' $)</button>') : '') +
-        '<button class="btn sm" data-sheet="offre" data-titre="' + t.id + '">Proposer à un joueur</button></div></div></div>';
-    }).join('') + '</div>';
+    return h + '<div class="tcards" style="margin-top:10px">' + ts.map(titleCard).join('') + '</div>';
+  }
+
+  /** 1.9.0 : la même carte de titre que dans LogiPOLY (couleur du groupe, logo, frais, hypothèque). */
+  function ink(hex) {
+    var x = String(hex || '#888').replace('#', ''); if (x.length === 3) x = x.replace(/./g, '$&$&');
+    var n = parseInt(x, 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    var L = function (c) { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+    return 0.2126 * L(r) + 0.7152 * L(g) + 0.0722 * L(b) > 0.4 ? '#1B1E22' : '#fff';
+  }
+  var SVC_IMG = { 'port maritime': 'port-maritime', 'dedouanement': 'dedouanement', 'dédouanement': 'dedouanement', 'terminal conteneurs': 'terminal-conteneur', 'terminal pour conteneur': 'terminal-conteneur', 'centre courrier': 'centre-courrier', 'transbordement': 'transbordement' };
+  function titleLogo(t) {
+    if (t.logo) return t.logo;
+    if (t.type === 'service' && C.services) return C.services + (SVC_IMG[String(t.nom).toLowerCase()] || 'port-maritime') + '.png';
+    return '';
+  }
+  function titleCard(t, view) {
+    var svc = t.type === 'service', col = svc ? '#5A606A' : t.couleur, rows = '<div><span>Prix d’achat</span><b>' + esc(t.prix) + ' $</b></div>';
+    if (svc) {
+      rows += '<div><span>Prestations à encaisser</span><b>' + esc(t.frais) + ' $</b></div>';
+      String(t.bareme || '50,100,150,200,250').split(',').forEach(function (v, i) {
+        if (v) rows += '<div class="' + (i + 1 === t.groupe_possedes ? 'cur' : 'sub') + '"><span>' + (i + 1) + ' service' + (i ? 's possédés' : ' possédé') + '</span><b>' + esc(v) + ' $</b></div>';
+      });
+    } else {
+      var base = t.frais_base || t.frais;
+      rows += '<div><span>Frais logistiques</span><b>' + esc(base) + ' $</b></div><div><span>Groupe complet</span><b>' + esc(base * 2) + ' $</b></div>';
+      rows += '<div><span>Valeur hypothécaire</span><b>' + esc(t.hypotheque) + ' $</b></div>';
+    }
+    var state = t.hypothequee ? '<span class="tag">Hypothéquée : aucun frais</span>' : (t.complet ? '<span class="tag ok">Groupe complet : frais doublés</span>' : '');
+    var prog = '';
+    if (!svc && t.groupe_total > 1) {
+      var on = ink(col) === '#fff' ? 'rgba(255,255,255,.95)' : 'rgba(27,30,34,.85)', off = ink(col) === '#fff' ? 'rgba(255,255,255,.3)' : 'rgba(27,30,34,.2)';
+      prog = '<div class="progress" style="grid-template-columns:repeat(' + t.groupe_total + ',1fr)" aria-label="' + t.groupe_possedes + ' sur ' + t.groupe_total + ' du groupe">';
+      for (var i = 0; i < t.groupe_total; i++) prog += '<span style="background:' + (i < t.groupe_possedes ? on : off) + '"></span>';
+      prog += '</div>';
+    }
+    var lg = titleLogo(t);
+    return '<article class="title-card"><div class="top" style="background:' + esc(col) + ';color:' + ink(col) + '"><small>' + (svc ? 'Service complémentaire' : 'Titre de propriété' + (t.groupe ? ' · ' + esc(t.groupe) : '')) + '</small><b>' + esc(t.nom) + '</b>' + prog + '</div>' +
+      (lg ? '<div class="tlogo' + (svc ? ' svc' : '') + '"><img src="' + esc(lg) + '" alt=""></div>' : '') +
+      '<div class="rows">' + rows + '</div>' + (state ? '<div style="padding:0 16px 10px">' + state + '</div>' : '') +
+      (view ? '' : '<div class="acts">' + (!svc ? (t.hypothequee ? '<button class="btn sm" data-act="lever" data-a=\'{"titre":' + t.id + '}\'>Lever (' + (t.hypotheque + 50) + ' $)</button>' : '<button class="btn sm" data-act="hypothequer" data-a=\'{"titre":' + t.id + '}\'>Hypothéquer (+' + t.hypotheque + ' $)</button>') : '') +
+      '<button class="btn sm" data-sheet="offre" data-titre="' + t.id + '">Proposer à un joueur</button></div>') + '</article>';
   }
 
   function cartesView() {
@@ -516,7 +570,7 @@
     var x = html.indexOf('class="sx"') >= 0 ? '' : (html.indexOf('data-vu=') >= 0 ? '<button type="button" class="sx" data-vu="1" aria-label="Fermer">×</button>' : '<button type="button" class="sx" data-close aria-label="Fermer">×</button>');
     m.innerHTML = '<div class="sheet ' + (cls || '') + '"><div class="grab" aria-hidden="true"></div>' + x + html + '</div>';
     document.body.appendChild(m); sheet = m;
-    swipeClose(m.querySelector('.sheet'), function () { if (sheet !== m) return; if (/^corr/.test(m.getAttribute('data-k') || '')) seen(); else hideSheet(); });
+    if (cls !== 'q') swipeClose(m.querySelector('.sheet'), function () { if (sheet !== m) return; if (/^corr/.test(m.getAttribute('data-k') || '')) seen(); else hideSheet(); });
     var f = m.querySelector('button:not(.sx), input'); if (f) f.focus({ preventScroll: true });
   }
   function closeSheet() { if (sheet) sheet.remove(); sheet = null; }
@@ -526,7 +580,9 @@
     var p = D.p, id = me();
     // Correction de la dernière question : sur tous les téléphones, avant tout le reste.
     var c = D.corr;
-    if (c && c.fin > now() && (c.vus || []).indexOf(id) < 0 && corrDone !== c.n) {
+    var urgent = p && p.type === 'question' && p.phase === 'repondre' && (p.qui === id || (p.duel && p.duel.indexOf(id) >= 0 && !(p.reps || {})[id]));
+    if (urgent && sheet && /^corr/.test(sheet.getAttribute('data-k') || '')) closeSheet();
+    if (!urgent && c && c.fin > now() && (c.vus || []).indexOf(id) < 0 && corrDone !== c.n) {
       if (!(sheet && sheet.getAttribute('data-k') === 'corr' + c.n)) corrSheet(c);
       return;
     }
@@ -559,7 +615,7 @@
     var who = c.duel && c.duel.length > 1 ? 'Duel : ' + (c.juste ? nm(c.j) + ' gagne' : 'personne n’a juste') : (mine ? (c.juste ? 'Juste !' : 'Faux') : nm(c.j) + (c.juste ? ' a répondu juste' : ' s’est trompé'));
     var h = '<div class="verdict ' + (c.juste ? 'ok' : 'ko') + '"><p style="margin:0;font-size:12px;font-weight:700;letter-spacing:.1em">CORRECTION</p><h2>' + who + '</h2>' + (c.votes ? '<p style="margin:4px 0 0">Vote : ' + esc(c.votes) + '</p>' : '') + '</div>';
     if (c.repere || c.theme) h += '<p class="muted" style="margin:12px 0 0">' + esc([c.repere, c.theme].filter(Boolean).join(' · ')) + '</p>';
-    h += '<p class="qtext" style="margin-top:8px">' + esc(c.texte) + '</p>';
+    h += '<div style="margin-top:8px">' + statement(c) + '</div>';
     if (c.choix && c.choix.length) {
       h += '<div class="clist">' + c.choix.map(function (x) {
         var good = (c.bonnes || []).indexOf(x.lettre) >= 0, pick = (c.choisis || []).indexOf(x.lettre) >= 0;
@@ -584,15 +640,21 @@
   var qHidden = null;
   function qKey(p) { return 'q' + p.tid + p.phase + (p.qui) + (p.voted ? 'v' : ''); }
   function hideSheet() { if (sheet && sheet.getAttribute('data-k') === 'q') qHidden = sheet.getAttribute('data-key'); closeSheet(); }
+  /** 1.9.0 : l'énoncé complet (titre, texte avec les données, image). « M101 - Mathématiques - Ex4 » passe en petit. */
+  function isLabel(t) { return /^\s*M\d{3}\b/.test(t || '') && (t || '').length < 70; }
+  function statement(q) {
+    var lbl = q.contenu && isLabel(q.texte);
+    return (lbl ? '<p class="qlabel">' + esc(q.texte) + '</p>' : '<p class="qtext">' + esc(q.texte || '') + '</p>') +
+      (q.contenu ? '<div class="qcontent' + (lbl ? ' main' : '') + '">' + q.contenu + '</div>' : '') +
+      (q.image ? '<img class="qimg" src="' + esc(q.image) + '" alt="">' : '');
+  }
   function questionSheet() {
     var p = D.p, id = me(), q = p.q, duel = p.duel && p.duel.length;
     var key = qKey(p);
     if (sheet && sheet.getAttribute('data-key') === key) return;
     var h = '<div class="qhead"><h2>' + (p.phase === 'vote' ? 'Vote · ' + nm(p.qui) : duel ? 'Duel' : p.aide === id ? 'Tu aides ' + nm(p.qui) : 'Carte Question') + '</h2>' + until(p.fin) + '</div>';
     if (q.repere || q.theme) h += '<p class="muted" style="margin:0 0 6px">' + esc([q.repere, q.theme].filter(Boolean).join(' · ')) + '</p>';
-    h += '<p class="qtext">' + esc(q.texte) + '</p>';
-    if (q.image) h += '<img class="qimg" src="' + esc(q.image) + '" alt="">';
-    if (q.contenu) h += '<div class="muted">' + q.contenu + '</div>';
+    h += statement(q);
     if (p.phase === 'vote') {
       h += '<div class="answer"><b>Réponse attendue</b>' + (q.reponse || []).map(esc).join('<br>') + '</div>' + (q.explication ? '<p>' + esc(q.explication) + '</p>' : '');
       h += '<p><b>' + (p.qui === id ? 'Ta réponse était-elle juste ?' : 'La réponse de ' + nm(p.qui) + ' était-elle juste ?') + '</b></p><div class="row"><button class="btn ok" data-act="vote" data-a=\'{"juste":1}\'>Juste</button><button class="btn ko" data-act="vote" data-a=\'{"juste":0}\'>Faux</button></div>';
@@ -721,6 +783,16 @@
     if (t.dataset.introdone) { try { localStorage.setItem(introKey(), '1'); } catch (er) {} }
     if (t.dataset.intro !== undefined) { introSheet(+t.dataset.intro); return; }
     if (t.hasAttribute('data-close')) { hideSheet(); return; }
+    if (t.dataset.undo) {
+      var u = D.annuler; if (!u) return;
+      openSheet('<h2>Annuler la dernière action ?</h2><p><b>' + esc(u.label) + '</b></p><p class="muted">Le jeu revient à l’état d’avant cette action (argent, titres, pions).</p><button class="btn y w" data-undook="' + u.id + '">Oui, annuler</button><button class="btn w" style="margin-top:8px" data-close>Non</button>');
+      return;
+    }
+    if (t.dataset.undook) {
+      closeSheet();
+      api('annuler', { jeton: S.jeton, id: +t.dataset.undook }).then(function (r) { toast(r.message || 'Annulé.'); poll(true); }).catch(function (e) { toast(e.message); poll(true); });
+      return;
+    }
     if (t.dataset.go === 'join') { S = { pseudo: S.pseudo }; save(); viewJoin(); return; }
     if (t.dataset.go === 'salle') { viewSalle(); return; }
     if (t.dataset.go === 'home0') { clearTimeout(salleT); viewJoin(); return; }
@@ -772,6 +844,10 @@
   document.addEventListener('visibilitychange', function () { if (!document.hidden && S.jeton) poll(); });
 
   /* ---------------- Démarrage ---------------- */
+  /* 1.9.0 : pas de zoom (pincer) ; toucher deux fois : bloqué par « touch-action: manipulation » (elp.css). */
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (ev) { document.addEventListener(ev, function (e) { e.preventDefault(); }, { passive: false }); });
+  document.addEventListener('touchmove', function (e) { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+
   if (C.code && C.code !== S.code) { S = { code: C.code }; save(); }
   if (S.jeton) poll(true);
   else if (S.code || C.code) join(S.code || C.code);

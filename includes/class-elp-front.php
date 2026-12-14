@@ -76,7 +76,7 @@ class ELP_Front {
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#23272D">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -94,7 +94,7 @@ class ELP_Front {
 <link rel="stylesheet" href="<?php echo esc_url( ELP_URL . 'assets/elp.css?v=' . $v ); ?>">
 </head>
 <body class="elp-<?php echo esc_attr( $view ); ?>">
-<div id="elp" aria-live="polite"></div>
+<div id="elp" aria-live="polite"><div class="elp-boot"><img src="<?php echo esc_url( LP_URL . 'assets/logo-sombre.svg' ); ?>" alt="e-logiPOLY" width="180"><span class="elp-spin" aria-hidden="true"></span></div></div>
 <script>window.ELP_CFG = <?php echo wp_json_encode( $cfg ); ?>;</script>
 <script src="<?php echo esc_url( ELP_URL . 'assets/elp-board.js?v=' . $v ); ?>"></script>
 <script src="<?php echo esc_url( ELP_URL . 'assets/elp-rules.js?v=' . $v ); ?>"></script>

@@ -8,6 +8,7 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 }
 global $wpdb;
 $wpdb->query( 'DROP TABLE IF EXISTS ' . $wpdb->prefix . 'elp_plateaux' ); // phpcs:ignore
+$wpdb->query( 'DROP TABLE IF EXISTS ' . $wpdb->prefix . 'elp_annuler' ); // phpcs:ignore
 delete_option( 'elp_db_version' );
 delete_option( 'elp_rewrite' );
 delete_option( 'elogipoly_github_release' );

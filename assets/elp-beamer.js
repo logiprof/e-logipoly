@@ -97,9 +97,10 @@
       h += '<button class="btn sm" data-view="mosaic">Tous les plateaux</button>';
       if (zoom.statut === 'attente' && (zoom.joueurs || []).length >= 2) h += '<button class="btn y sm" data-op="demarrer" data-p="' + zoom.id + '">Démarrer ce plateau</button>';
       if (zoom.statut === 'jeu') h += '<button class="btn sm" data-op="passer" data-p="' + zoom.id + '">Passer le tour</button>';
+      if (zoom.annuler) h += '<button class="btn sm" data-undo="' + zoom.annuler.id + '" data-p="' + zoom.id + '" title="Annuler la dernière action de ce plateau">↶ Annuler : ' + esc(zoom.annuler.label) + '</button>';
       if ((zoom.joueurs || []).some(function (j) { return !j.elim; })) h += '<select id="retirer" aria-label="Retirer un joueur" style="width:auto;min-height:40px"><option value="">Retirer un joueur…</option>' + zoom.joueurs.filter(function (j) { return !j.elim; }).map(function (j) { return '<option value="' + j.id + '">' + esc(j.prenom) + '</option>'; }).join('') + '</select>';
     }
-    if (D.plateaux.some(function (p) { return !p.fin; })) h += '<button class="btn sm ko" data-end="1">Terminer la partie</button>';
+    if (D.plateaux.some(function (p) { return !p.fin; })) h += D.plateaux.some(function (p) { return p.fin_tour; }) ? '<span class="btn sm" style="cursor:default">Dernier tour de table…</span><button class="btn sm ko" data-end="now">Terminer tout de suite</button>' : '<button class="btn sm ko" data-end="tour">Terminer la partie</button>';
     h += '<a class="btn sm" href="' + esc(C.retour) + '">Résultats</a></div>';
     if (zoom) h += zoomView(zoom); else h += mosaic();
     root.innerHTML = h;
@@ -134,7 +135,7 @@
       var who = c.duel && c.duel.length > 1 ? 'Duel : ' + (c.juste ? n(c.j) + ' gagne' : 'personne n’a juste') : n(c.j) + (c.juste ? ' a répondu juste' : ' s’est trompé');
       h += '<div class="bcorr' + (c.juste ? '' : ' ko') + '"><p style="margin:0;display:flex;justify-content:space-between;font-weight:800;font-size:20px"><span>Correction · ' + who + '</span><span class="timer" data-until="' + c.fin + '"></span></p>' +
         (c.repere ? '<p class="muted" style="margin:4px 0 0">' + esc(c.repere) + (c.theme ? ' · ' + esc(c.theme) : '') + '</p>' : '') +
-        '<p class="qtext">' + esc(c.texte) + '</p>' +
+        '<p class="qtext">' + esc(c.texte) + '</p>' + (c.contenu ? '<div class="qcontent">' + c.contenu + '</div>' : '') +
         ((c.choix || []).length ? '<div class="clist">' + c.choix.map(function (x) { var g = (c.bonnes || []).indexOf(x.lettre) >= 0, k = (c.choisis || []).indexOf(x.lettre) >= 0; return '<div class="cchoice' + (g ? ' good' : (k ? ' bad' : '')) + '"><b>' + esc(x.lettre) + '</b><span>' + esc(x.texte) + '</span>' + (g ? '<em>Bonne réponse</em>' : (k ? '<em>Choisie</em>' : '')) + '</div>'; }).join('') + '</div>' : '') +
         ((c.reponse || []).length ? '<div class="answer"><b>Réponse attendue</b>' + c.reponse.map(esc).join('<br>') + '</div>' : '') +
         (c.explication ? '<p class="expl" style="font-size:17px">' + esc(c.explication) + '</p>' : '') + '</div>';
@@ -142,7 +143,7 @@
       var q = p.q, who = p.duel && p.duel.length ? 'Duel : ' + p.duel.map(n).join(' contre ') : n(p.qui) + ' répond';
       h += '<div class="bq"><p style="margin:0 0 6px;display:flex;justify-content:space-between;font-weight:700"><span>' + who + (p.phase === 'vote' ? ' · vote des joueurs' : '') + '</span><span class="timer" data-until="' + p.fin + '"></span></p>' +
         (q.repere ? '<p class="muted" style="margin:0 0 6px;color:#CDEAEC">' + esc(q.repere) + (q.theme ? ' · ' + esc(q.theme) : '') + '</p>' : '') +
-        '<p class="qtext">' + esc(q.texte) + '</p>' + (q.image ? '<img class="qimg" src="' + esc(q.image) + '" alt="" style="max-height:220px">' : '') +
+        '<p class="qtext">' + esc(q.texte) + '</p>' + (q.contenu ? '<div class="qcontent">' + q.contenu + '</div>' : '') + (q.image ? '<img class="qimg" src="' + esc(q.image) + '" alt="" style="max-height:220px">' : '') +
         '<div class="choices">' + (q.choix || []).map(function (c) { return '<div class="choice"><b>' + esc(c.lettre) + '</b>' + esc(c.texte) + '</div>'; }).join('') + '</div></div>';
     } else if (ev && ev.type === 'verdict' && now() - ev.t < 25) {
       h += '<div class="bq"><p style="margin:0 0 6px;font-weight:700">' + n(ev.j) + (ev.juste ? ' : juste !' : ' : faux') + (ev.votes ? ' (' + esc(ev.votes) + ')' : '') + '</p><p class="qtext">' + esc(ev.texte) + '</p>' +
@@ -167,12 +168,20 @@
   document.addEventListener('click', function (e) {
     var r = e.target.closest('[data-rules]');
     if (r) { try { localStorage.setItem('elp_beamer_regles', r.dataset.rules); } catch (er) {} sig = ''; render(); return; }
-    var t = e.target.closest('[data-view],[data-op],[data-end]');
+    var t = e.target.closest('[data-view],[data-op],[data-end],[data-undo]');
     if (!t) return;
     if (t.dataset.view) { view = t.dataset.view; sig = ''; render(); return; }
     if (t.dataset.op) { api('beamer_act', { op: t.dataset.op, plateau: +t.dataset.p }).then(function () { sig = ''; }).catch(function (er) { alert(er.message); }); return; }
-    if (t.dataset.end) {
-      if (!confirm('Terminer la partie sur tous les plateaux ? Le classement final s’affiche et chaque plateau reçoit son PDF des questions.')) return;
+    if (t.dataset.undo) {
+      if (!confirm('Annuler la dernière action de ce plateau ? Le jeu revient à l’état d’avant (argent, titres, pions).')) return;
+      api('beamer_act', { op: 'annuler', plateau: +t.dataset.p, id: +t.dataset.undo }).then(function () { sig = ''; }).catch(function (er) { alert(er.message); });
+      return;
+    }
+    if (t.dataset.end === 'tour') {
+      if (!confirm('Terminer la partie ? Chaque plateau finit son tour de table (tout le monde joue le même nombre de tours), puis le classement final s’affiche.')) return;
+      api('beamer_act', { op: 'terminer', mode: 'tour', confirmation: 'TERMINER' }).then(function () { sig = ''; }).catch(function (er) { alert(er.message); });
+    } else if (t.dataset.end) {
+      if (!confirm('Terminer tout de suite, sur tous les plateaux ? Les joueurs n’auront peut-être pas joué le même nombre de tours.')) return;
       if (!confirm('Vraiment terminer ? Cette action ne peut pas être annulée.')) return;
       api('beamer_act', { op: 'terminer', confirmation: 'TERMINER' }).then(function () { sig = ''; }).catch(function (er) { alert(er.message); });
     }

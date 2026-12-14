@@ -10,7 +10,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class ELP_DB {
 
-	const DB_VERSION = '1';
+	const DB_VERSION = '2';
 
 	public static function t() {
 		global $wpdb;
@@ -35,6 +35,21 @@ class ELP_DB {
 			maj datetime NOT NULL,
 			PRIMARY KEY  (partie_id),
 			KEY groupe (groupe)
+			) " . $wpdb->get_charset_collate() . ';'
+		);
+		// 1.9.0 : « Annuler » (état d'avant chaque action).
+		dbDelta(
+			'CREATE TABLE ' . self::t_undo() . " (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			partie_id bigint(20) unsigned NOT NULL,
+			joueur_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			label varchar(190) NOT NULL DEFAULT '',
+			kind varchar(10) NOT NULL DEFAULT 'joueur',
+			version bigint(20) unsigned NOT NULL DEFAULT 0,
+			created datetime NOT NULL,
+			etat longtext,
+			PRIMARY KEY  (id),
+			KEY partie (partie_id)
 			) " . $wpdb->get_charset_collate() . ';'
 		);
 		update_option( 'elp_db_version', self::DB_VERSION );
@@ -88,6 +103,45 @@ class ELP_DB {
 	public static function save( $partie_id, $s ) {
 		global $wpdb;
 		$wpdb->query( $wpdb->prepare( 'UPDATE ' . self::t() . ' SET etat = %s, version = version + 1, maj = %s WHERE partie_id = %d', wp_json_encode( $s ), gmdate( 'Y-m-d H:i:s' ), $partie_id ) ); // phpcs:ignore
+		self::bump( $partie_id );
+	}
+
+	public static function version( $partie_id ) {
+		global $wpdb;
+		return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT version FROM ' . self::t() . ' WHERE partie_id = %d', $partie_id ) ); // phpcs:ignore
+	}
+
+	public static function t_undo() {
+		global $wpdb;
+		return $wpdb->prefix . 'elp_annuler';
+	}
+
+	/* ---------- Fichier de révision (1.9.0) : lu par les téléphones sans démarrer WordPress ---------- */
+
+	private static function rev_dir() {
+		$u = wp_upload_dir( null, false );
+		return array( trailingslashit( $u['basedir'] ) . 'elogipoly-rev', trailingslashit( $u['baseurl'] ) . 'elogipoly-rev' );
+	}
+
+	private static function rev_name( $pid ) {
+		return 'e' . (int) $pid . '-' . substr( md5( 'elp' . (int) $pid . wp_salt( 'auth' ) ), 0, 12 ) . '.txt';
+	}
+
+	public static function bump( $pid ) {
+		list( $dir ) = self::rev_dir();
+		if ( ! is_dir( $dir ) ) {
+			wp_mkdir_p( $dir );
+			@file_put_contents( $dir . '/index.html', '' ); // phpcs:ignore
+		}
+		@file_put_contents( $dir . '/' . self::rev_name( $pid ), microtime( true ) . '-' . wp_rand( 1000, 9999 ) ); // phpcs:ignore
+	}
+
+	public static function rev_url( $pid ) {
+		list( $dir, $url ) = self::rev_dir();
+		if ( ! file_exists( $dir . '/' . self::rev_name( $pid ) ) ) {
+			self::bump( $pid );
+		}
+		return file_exists( $dir . '/' . self::rev_name( $pid ) ) ? $url . '/' . self::rev_name( $pid ) : '';
 	}
 
 	/**

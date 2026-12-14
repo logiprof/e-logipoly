@@ -16,7 +16,7 @@ class ELP_Rest {
 	}
 
 	public static function routes() {
-		foreach ( array( 'join', 'register', 'reclaim', 'state', 'act', 'salle', 'creer', 'quitter' ) as $r ) {
+		foreach ( array( 'join', 'register', 'reclaim', 'state', 'act', 'salle', 'creer', 'quitter', 'annuler' ) as $r ) {
 			register_rest_route(
 				self::NS,
 				'/' . $r,
@@ -317,17 +317,26 @@ class ELP_Rest {
 			return self::out( self::end_view( $p, $j['id'] ) );
 		}
 		$full = (bool) $req->get_param( 'full' );
-		$res  = ELP_Engine::with(
+		$view = function ( $e ) use ( $j, $full ) {
+			$e->tick();
+			return $e->view( (int) $j['id'], $full );
+		};
+		// 1.9.0 : sans verrou ni écriture quand rien ne change (le cas le plus fréquent).
+		$res = ELP_Engine::peek(
 			$p,
 			function ( $e ) use ( $j, $full ) {
-				$e->tick();
 				return $e->view( (int) $j['id'], $full );
 			}
 		);
+		if ( null === $res ) {
+			$res = ELP_Engine::with( $p, $view );
+		}
 		if ( is_wp_error( $res ) ) {
 			return $res;
 		}
-		$res['partie'] = self::partie_public( $p );
+		$res['partie']  = self::partie_public( $p );
+		$res['rev']     = ELP_DB::rev_url( (int) $p['id'] );
+		$res['annuler'] = self::undo_info( $p, (int) $j['id'], false );
 		return self::out( $res );
 	}
 
@@ -340,12 +349,20 @@ class ELP_Rest {
 		if ( self::ended( $p ) ) {
 			return new WP_Error( 'elp_fin', 'Cette partie est terminée.', array( 'status' => 410 ) );
 		}
-		$op   = sanitize_key( (string) $req->get_param( 'op' ) );
-		$args = (array) $req->get_param( 'a' );
-		$res  = ELP_Engine::with(
+		$op    = sanitize_key( (string) $req->get_param( 'op' ) );
+		$args  = (array) $req->get_param( 'a' );
+		$kind  = self::undo_kind( $op );
+		$pre   = null;
+		$label = '';
+		$v0    = ELP_DB::version( (int) $p['id'] );
+		$res   = ELP_Engine::with(
 			$p,
-			function ( $e ) use ( $j, $op, $args ) {
+			function ( $e ) use ( $j, $op, $args, $kind, &$pre, &$label ) {
 				$e->tick();
+				if ( $kind ) {
+					$pre   = array( 's' => $e->s, 'lp' => self::lp_rows( (int) $e->p['id'] ) );
+					$label = self::undo_label( $e, (int) $j['id'], $op, $args );
+				}
 				$r = $e->act( (int) $j['id'], $op, $args );
 				if ( is_wp_error( $r ) ) {
 					return $r;
@@ -356,8 +373,179 @@ class ELP_Rest {
 		if ( is_wp_error( $res ) ) {
 			return $res;
 		}
-		$res['partie'] = self::partie_public( $p );
+		$v1 = ELP_DB::version( (int) $p['id'] );
+		if ( $kind && null !== $pre && $v1 !== $v0 ) {
+			self::undo_save( $p, (int) $j['id'], $label, $kind, $pre, $v1 );
+		}
+		$res['partie']  = self::partie_public( $p );
+		$res['rev']     = ELP_DB::rev_url( (int) $p['id'] );
+		$res['annuler'] = self::undo_info( $p, (int) $j['id'], false );
 		return self::out( $res );
+	}
+
+	/* ============================================================ Annuler (1.9.0) */
+
+	/**
+	 * 'joueur' : le joueur peut annuler sa dernière action tant que rien d'autre ne s'est passé ;
+	 * 'enseignant' : seul l'enseignant (vue beamer) : lancer de dés, réponses, votes, enchères (sinon on relancerait
+	 * ou on répondrait une deuxième fois en connaissant la réponse). '' : ne s'annule pas.
+	 */
+	private static function undo_kind( $op ) {
+		if ( in_array( $op, array( 'acheter', 'passer', 'hypothequer', 'lever', 'offre', 'offre_rep', 'choix', 'code', 'fin_tour', 'quarantaine' ), true ) ) {
+			return 'joueur';
+		}
+		if ( in_array( $op, array( 'lancer', 'choisir', 'repondu', 'vote', 'encherir', 'je_reponds', 'faillite' ), true ) ) {
+			return 'enseignant';
+		}
+		return '';
+	}
+
+	private static function undo_label( $e, $id, $op, $a ) {
+		$nom   = $e->name( $id );
+		$cases = ELP_Board::cases();
+		$titre = function ( $tid ) use ( $cases ) {
+			$i = ELP_Board::case_of_titre( (int) $tid );
+			return $i >= 0 ? $cases[ $i ]['nom'] : 'un titre';
+		};
+		switch ( $op ) {
+			case 'acheter':
+				$pos = (int) ( $e->s['j'][ (string) $id ]['pos'] ?? 0 );
+				return 'achat de ' . ( $cases[ $pos ]['nom'] ?? 'une entreprise' ) . ' par ' . $nom;
+			case 'passer':
+				return $nom . ' n’achète pas';
+			case 'hypothequer':
+				return 'hypothèque de ' . $titre( $a['titre'] ?? 0 );
+			case 'lever':
+				return 'levée d’hypothèque de ' . $titre( $a['titre'] ?? 0 );
+			case 'offre':
+				return 'offre de ' . $titre( $a['titre'] ?? 0 );
+			case 'offre_rep':
+				return 'réponse de ' . $nom . ' à une offre';
+			case 'choix':
+				return 'choix de ' . $nom . ' (carte Chance)';
+			case 'code':
+				return 'carte activée par ' . $nom;
+			case 'fin_tour':
+				return 'fin du tour de ' . $nom;
+			case 'quarantaine':
+				return 'quarantaine de ' . $nom;
+			case 'lancer':
+				return 'lancer de dés de ' . $nom;
+			case 'encherir':
+				return 'enchère de ' . $nom;
+			case 'faillite':
+				return 'faillite de ' . $nom;
+		}
+		return 'réponse de ' . $nom;
+	}
+
+	/** Titres possédés et cartes en main : dans les tables de LogiPOLY, hors de l'état d'e-logiPOLY. */
+	private static function lp_rows( $pid ) {
+		global $wpdb;
+		return array(
+			'possessions' => (array) $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . LP_DB::t( 'possessions' ) . ' WHERE partie_id = %d', $pid ), ARRAY_A ), // phpcs:ignore
+			'main'        => (array) $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM ' . LP_DB::t( 'main' ) . ' WHERE partie_id = %d', $pid ), ARRAY_A ), // phpcs:ignore
+		);
+	}
+
+	private static function undo_save( $p, $jid, $label, $kind, $pre, $version ) {
+		global $wpdb;
+		$t = ELP_DB::t_undo();
+		$wpdb->insert(
+			$t,
+			array(
+				'partie_id' => (int) $p['id'],
+				'joueur_id' => $jid,
+				'label'     => mb_substr( $label, 0, 190 ),
+				'kind'      => $kind,
+				'version'   => $version,
+				'created'   => gmdate( 'Y-m-d H:i:s' ),
+				'etat'      => wp_json_encode( $pre ),
+			)
+		);
+		$old = $wpdb->get_col( $wpdb->prepare( "SELECT id FROM $t WHERE partie_id = %d ORDER BY id DESC LIMIT 100 OFFSET 10", (int) $p['id'] ) ); // phpcs:ignore
+		if ( $old ) {
+			$wpdb->query( "DELETE FROM $t WHERE id IN (" . implode( ',', array_map( 'intval', $old ) ) . ')' ); // phpcs:ignore
+		}
+	}
+
+	private static function undo_last( $pid ) {
+		global $wpdb;
+		$t = ELP_DB::t_undo();
+		return $wpdb->get_row( $wpdb->prepare( "SELECT id, joueur_id, label, kind, version, created FROM $t WHERE partie_id = %d ORDER BY id DESC LIMIT 1", (int) $pid ), ARRAY_A ); // phpcs:ignore
+	}
+
+	private static function undo_can( $p, $jid, $u, $teacher ) {
+		if ( ! $u ) {
+			return false;
+		}
+		if ( $teacher ) {
+			return true;
+		}
+		return 'joueur' === $u['kind'] && (int) $u['joueur_id'] === $jid && (int) $u['version'] === ELP_DB::version( (int) $p['id'] );
+	}
+
+	private static function undo_info( $p, $jid, $teacher ) {
+		$u = self::undo_last( (int) $p['id'] );
+		if ( ! $u || ! self::undo_can( $p, $jid, $u, $teacher ) ) {
+			return null;
+		}
+		return array( 'id' => (int) $u['id'], 'label' => $u['label'] );
+	}
+
+	private static function undo_do( $p, $jid, $id, $teacher ) {
+		global $wpdb;
+		$u = self::undo_last( (int) $p['id'] );
+		if ( ! $u || (int) $u['id'] !== (int) $id ) {
+			return new WP_Error( 'elp_annuler', 'Cette action ne peut plus être annulée : une autre action a été faite entre-temps.', array( 'status' => 409 ) );
+		}
+		if ( ! self::undo_can( $p, $jid, $u, $teacher ) ) {
+			return new WP_Error( 'elp_annuler', 'Tu ne peux plus annuler cette action (quelque chose a changé depuis, ou c’est l’enseignant qui peut le faire).', array( 'status' => 403 ) );
+		}
+		$saved = json_decode( (string) $wpdb->get_var( $wpdb->prepare( 'SELECT etat FROM ' . ELP_DB::t_undo() . ' WHERE id = %d', (int) $id ) ), true ); // phpcs:ignore
+		$etat  = isset( $saved['s'] ) ? $saved['s'] : $saved;
+		$lp    = isset( $saved['lp'] ) ? $saved['lp'] : null;
+		$res   = ELP_Engine::with(
+			$p,
+			function ( $e ) use ( $etat, $lp, $u, $jid, $teacher ) {
+				global $wpdb;
+				if ( is_array( $lp ) ) {
+					foreach ( array( 'possessions', 'main' ) as $table ) {
+						$wpdb->delete( LP_DB::t( $table ), array( 'partie_id' => (int) $e->p['id'] ) );
+						foreach ( (array) $lp[ $table ] as $r ) {
+							$wpdb->insert( LP_DB::t( $table ), $r );
+						}
+					}
+				}
+				$log     = $e->s['log'];
+				$e->s    = array_merge( $e->s, (array) $etat );
+				$e->s['log'] = $log; // le journal garde la trace
+				$e->sync_players();
+				$e->log( ( $teacher ? 'L’enseignant' : $e->name( $jid ) ) . ' a annulé : ' . $u['label'] . '.' );
+				return true;
+			}
+		);
+		if ( is_wp_error( $res ) ) {
+			return $res;
+		}
+		$wpdb->delete( ELP_DB::t_undo(), array( 'id' => (int) $id ) );
+		return array( 'label' => $u['label'] );
+	}
+
+	public static function r_annuler( WP_REST_Request $req ) {
+		$m = self::me( $req );
+		if ( is_wp_error( $m ) ) {
+			return $m;
+		}
+		list( $p, $j ) = $m;
+		if ( self::ended( $p ) ) {
+			return new WP_Error( 'elp_fin', 'Cette partie est terminée.', array( 'status' => 410 ) );
+		}
+		$r = self::undo_do( $p, (int) $j['id'], (int) $req->get_param( 'id' ), false );
+		if ( is_wp_error( $r ) ) {
+			return $r;
+		}
+		return self::out( array( 'ok' => true, 'message' => 'Annulé : ' . $r['label'] . '.' ) );
 	}
 
 	/* ============================================================ Beamer */
@@ -398,6 +586,7 @@ class ELP_Rest {
 			}
 			$v['partie']       = self::partie_public( $p );
 			$v['id']           = (int) $p['id'];
+			$v['annuler']      = self::ended( $p ) ? null : self::undo_info( $p, 0, true );
 			$out['plateaux'][] = $v;
 			$out['nom']        = $p['nom'];
 		}
@@ -414,6 +603,23 @@ class ELP_Rest {
 		if ( 'terminer' === $op ) {
 			if ( 'TERMINER' !== (string) $req->get_param( 'confirmation' ) ) {
 				return new WP_Error( 'elp_confirm', 'Confirmation manquante.', array( 'status' => 400 ) );
+			}
+			if ( 'tour' === (string) $req->get_param( 'mode' ) ) {
+				// 1.9.0 : chaque plateau finit son tour de table (même nombre de tours pour chacun).
+				$wait = 0;
+				foreach ( self::plateaux( $g ) as $p ) {
+					if ( self::ended( $p ) ) {
+						continue;
+					}
+					$r = ELP_Engine::with(
+						$p,
+						function ( $e ) {
+							return $e->request_end( 'La partie est terminée par l’enseignant.' );
+						}
+					);
+					$wait += false === $r ? 1 : 0;
+				}
+				return self::out( array( 'ok' => true, 'attente' => $wait ) );
 			}
 			$wpdb->update( LP_DB::t( 'parties' ), array( 'statut' => 'terminee', 'expires' => gmdate( 'Y-m-d H:i:s' ) ), array( 'groupe' => $g, 'statut' => 'active' ) );
 			foreach ( self::plateaux( $g ) as $p ) {
@@ -432,6 +638,10 @@ class ELP_Rest {
 			return new WP_Error( 'elp_plateau', 'Plateau introuvable ou terminé.', array( 'status' => 404 ) );
 		}
 		$jid = (int) $req->get_param( 'joueur' );
+		if ( 'annuler' === $op ) {
+			$r = self::undo_do( $p, 0, (int) $req->get_param( 'id' ), true );
+			return is_wp_error( $r ) ? $r : self::out( array( 'ok' => true, 'message' => 'Annulé : ' . $r['label'] . '.' ) );
+		}
 		$res = ELP_Engine::with(
 			$p,
 			function ( $e ) use ( $op, $jid ) {

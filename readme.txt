@@ -4,7 +4,7 @@ Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 8.1
 Requires Plugins: logipoly
-Stable tag: 1.8.2
+Stable tag: 1.9.0
 License: GPLv2 or later
 
 La version entièrement virtuelle de logiPOLY : plateau, dés, pions et argent sur le téléphone, et une vue beamer pour la classe.
@@ -23,6 +23,16 @@ e-logiPOLY s'appuie entièrement sur LogiPOLY (1.9.2 ou plus récent) : mêmes p
 * Fin de partie : classement par fortune (argent + titres au prix d'achat) et PDF des questions.
 
 == Changelog ==
+
+= 1.9.0 =
+* Questions de calcul : l'énoncé complet (texte avec les données, tableau, image) partout : question, duel, correction, vue beamer. Un titre comme « M101 - Mathématiques - Ex4 » passe en petit.
+* Duel / Battle : la question passe avant la correction de la question précédente ; une question ne se ferme plus en faisant défiler vers le bas (seulement avec ×) ; une réponse part même si une autre action est en cours.
+* Annuler : le joueur annule sa dernière action (achat, refus, hypothèque, offre, choix d'une carte, code, fin de tour…) tant que rien d'autre ne s'est passé ; l'enseignant annule la dernière action d'un plateau depuis la vue beamer (aussi un lancer de dés ou une réponse).
+* Même nombre de tours pour chacun : compteur de tours par joueur ; « Terminer la partie » (vue beamer, Mes parties, fin du temps, partie en ligne) attend la fin du tour de table. « Terminer tout de suite » reste possible.
+* Cartes de titre comme dans LogiPOLY, avec le logo de l'entreprise (Mes titres et achat).
+* Plus rapide quand toute la classe joue : l'état n'est plus écrit quand rien ne change, les téléphones lisent un petit fichier de révision (uploads/elogipoly-rev/) quand ils attendent ; écran de chargement immédiat.
+* Plus de zoom (pincer ou toucher deux fois).
+* Nécessite LogiPOLY 1.11.0.
 
 = 1.8.2 =
 * Toutes les fenêtres ont un bouton × toujours visible et une poignée ; comme sur iPhone, tirer la fenêtre vers le bas la referme. Une question refermée se rouvre avec « Ouvrir la question » ; la correction refermée compte comme « J'ai vu ».

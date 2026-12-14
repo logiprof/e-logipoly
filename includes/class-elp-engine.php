@@ -65,7 +65,14 @@ class ELP_Engine {
 			$this->lp[ (int) $j['id'] ] = $j;
 			$k = (string) $j['id'];
 			if ( ! isset( $this->s['j'][ $k ] ) ) {
+				$mins = array();
+				foreach ( $this->s['j'] as $o ) {
+					if ( empty( $o['elim'] ) ) {
+						$mins[] = (int) ( $o['tours'] ?? 0 );
+					}
+				}
 				$this->s['j'][ $k ] = array(
+					'tours' => $mins ? min( $mins ) : 0, // 1.9.0 : un joueur qui arrive démarre au niveau du plus en retard
 					'pos'   => 0,
 					'argent' => ELP_Board::DEPART,
 					'elim'  => false,
@@ -305,11 +312,18 @@ class ELP_Engine {
 		}
 		$k = array_search( $this->current(), $a, true );
 		$k = false === $k ? -1 : $k;
+		// 1.9.0 : chaque fin de tour compte (un tour passé aussi) : tout le monde joue le même nombre de tours.
+		if ( $k >= 0 ) {
+			$cur = &$this->pl( $a[ $k ] );
+			$cur['tours'] = (int) ( $cur['tours'] ?? 0 ) + 1;
+			unset( $cur );
+		}
 		$next = 0;
 		for ( $step = 1; $step <= count( $a ) * 2; $step++ ) {
 			$id = $a[ ( $k + $step ) % count( $a ) ];
 			$pl = &$this->pl( $id );
 			if ( $pl['skip'] > 0 ) {
+				$pl['tours'] = (int) ( $pl['tours'] ?? 0 ) + 1;
 				--$pl['skip'];
 				$this->log( $this->name( $id ) . ' passe son tour.' );
 				continue;
@@ -332,6 +346,62 @@ class ELP_Engine {
 			$this->log( 'Fin du Black Friday de ' . $this->name( $next ) . '.' );
 		}
 		$this->event( array( 'type' => 'tour', 'j' => $next ) );
+		// Fin de partie demandée (enseignant, temps écoulé) : elle arrive à la fin du tour de table.
+		if ( $this->end_wanted() && $this->round_done() ) {
+			$this->finish_round();
+		}
+	}
+
+	/** Tous les joueurs en jeu ont-ils joué le même nombre de tours ? */
+	public function round_done() {
+		$t = array();
+		foreach ( $this->actifs() as $id ) {
+			$t[] = (int) ( $this->s['j'][ (string) $id ]['tours'] ?? 0 );
+		}
+		return ! $t || max( $t ) === min( $t );
+	}
+
+	/** Tour de table en cours (1, 2, 3…). */
+	public function manche() {
+		$t = array();
+		foreach ( $this->actifs() as $id ) {
+			$t[] = (int) ( $this->s['j'][ (string) $id ]['tours'] ?? 0 );
+		}
+		return ( $t ? min( $t ) : 0 ) + 1;
+	}
+
+	public function end_wanted() {
+		return ! empty( $this->s['fin_tour'] ) || ! empty( $this->p['fin_tour'] ) || ! empty( $this->p['dernier_tour'] );
+	}
+
+	/** Demande de fin : tout de suite si le tour de table est complet, sinon à sa fin. */
+	public function request_end( $msg ) {
+		if ( 'jeu' !== $this->s['statut'] || $this->round_done() ) {
+			$this->finish_round( $msg );
+			return true;
+		}
+		if ( empty( $this->s['fin_tour'] ) ) {
+			$this->s['fin_tour'] = true;
+			$this->log( 'Dernier tour de table : la partie se termine quand chacun a joué le même nombre de tours.' );
+			$this->event( array( 'type' => 'fin_tour' ) );
+		}
+		return false;
+	}
+
+	/** Fin de partie (classe ou en ligne) : classement, plateau fermé dans LogiPOLY (écran de fin et PDF). */
+	public function finish_round( $msg = '' ) {
+		if ( ! empty( $this->s['online'] ) ) {
+			$this->finish_online( $msg ? $msg : 'Le tour de table est terminé : fin de la partie.' );
+			return;
+		}
+		global $wpdb;
+		$this->s['statut']   = 'fin';
+		$this->s['p']        = null;
+		$this->s['fin_tour'] = false;
+		$this->log( $msg ? $msg : 'Le tour de table est terminé : la partie est finie.' );
+		$this->event( array( 'type' => 'fin' ) );
+		$wpdb->update( LP_DB::t( 'parties' ), array( 'statut' => 'terminee', 'expires' => gmdate( 'Y-m-d H:i:s' ) ), array( 'id' => (int) $this->p['id'] ) );
+		LP_Pdf::file_url( LP_DB::partie( (int) $this->p['id'] ) );
 	}
 
 	/** Un seul joueur reste : il gagne. */
@@ -748,6 +818,8 @@ class ELP_Engine {
 			'repere'      => $qq['repere'] ?? '',
 			'theme'       => $qq['theme'] ?? '',
 			'texte'       => $qq['texte'] ?? '',
+			'contenu'     => $qq['contenu'] ?? '',
+			'image'       => $qq['image'] ?? '',
 			'choix'       => array_values( (array) ( $qq['choix'] ?? array() ) ),
 			'bonnes'      => array_values( (array) ( $q['bonnes'] ?? array() ) ),
 			'choisis'     => array_values( (array) $letters ),
@@ -1536,9 +1608,15 @@ class ELP_Engine {
 		}
 		$now = time();
 		if ( ! empty( $this->s['online'] ) ) {
-			if ( $now >= (int) $this->s['fin_at'] ) {
+			if ( $now >= (int) $this->s['fin_at'] + 480 ) {
 				$this->finish_online( 'Temps écoulé : fin de la partie.' );
 				return true;
+			}
+			if ( $now >= (int) $this->s['fin_at'] && empty( $this->s['fin_tour'] ) ) {
+				$this->request_end( 'Temps écoulé : fin de la partie.' );
+				if ( 'jeu' !== $this->s['statut'] ) {
+					return true;
+				}
 			}
 			$this->replace_absent();
 		}
@@ -1828,6 +1906,7 @@ class ELP_Engine {
 				'qin'     => ! empty( $st['qin'] ),
 				'qn'      => (int) ( $st['qn'] ?? 0 ),
 				'skip'    => (int) ( $st['skip'] ?? 0 ),
+				'tours'   => (int) ( $st['tours'] ?? 0 ),
 				'titres'  => count( array_filter( $owners, function ( $o ) use ( $id ) { return $o['owner'] === (int) $id; } ) ),
 				'enligne' => $this->is_bot( $id ) || ( $j['vu'] && strtotime( $j['vu'] . ' UTC' ) > time() - 30 ),
 				'bot'     => $this->is_bot( $id ),
@@ -1855,6 +1934,8 @@ class ELP_Engine {
 			'fin_at'  => (int) ( $this->s['fin_at'] ?? 0 ),
 			'bots'    => array_map( 'intval', array_keys( (array) ( $this->s['bots'] ?? array() ) ) ),
 			'niveau'  => $this->s['niveau'] ?? '',
+			'manche'  => $this->manche(),
+			'fin_tour' => 'jeu' === $this->s['statut'] && $this->end_wanted(),
 		);
 		if ( $full ) {
 			$out['cases'] = ELP_Board::cases();
@@ -1945,6 +2026,34 @@ class ELP_Engine {
 	 *
 	 * @return mixed|WP_Error résultat de $fn.
 	 */
+	/**
+	 * Lecture sans verrou (téléphones qui attendent) : si le temps ne change rien à l'état, on répond sans verrou
+	 * ni écriture ; sinon on repasse par with().
+	 */
+	public static function peek( $p, $fn ) {
+		$s = ELP_DB::load( $p['id'] );
+		if ( null === $s ) {
+			return new WP_Error( 'elp_virtuel', 'Ce plateau n’est pas un plateau e-logiPOLY.', array( 'status' => 404 ) );
+		}
+		$e = new self( $p, $s );
+		// Le temps ne peut rien changer (on attend l'action d'un joueur) : pas de tick, pas de verrou.
+		// Sinon (question, enchère, décompte, ordinateur, en ligne…), on passe par with().
+		if ( $e->needs_tick() || wp_json_encode( $e->s ) !== wp_json_encode( array_merge( self::blank(), (array) $s ) ) ) {
+			return null;
+		}
+		return $fn( $e );
+	}
+
+	/** Le temps peut-il faire avancer le jeu (chrono, enchère, fin auto, joueur inactif, ordinateur, en ligne) ? */
+	public function needs_tick() {
+		if ( 'jeu' !== $this->s['statut'] ) {
+			return false;
+		}
+		return ! empty( $this->s['online'] ) || ! empty( $this->s['bots'] ) || ! empty( $this->s['p'] ) || ! empty( $this->s['fin_auto'] )
+			|| ( ! empty( $this->s['corr'] ) && (int) $this->s['corr']['fin'] >= time() - 5 )
+			|| time() - (int) $this->s['actif'] >= self::INACTIF_S - 3;
+	}
+
 	public static function with( $p, $fn ) {
 		if ( ! ELP_DB::lock( $p['id'] ) ) {
 			return new WP_Error( 'elp_occupe', 'Le plateau est occupé : réessaie.', array( 'status' => 503 ) );
@@ -1954,9 +2063,11 @@ class ELP_Engine {
 			if ( null === $s ) {
 				return new WP_Error( 'elp_virtuel', 'Ce plateau n’est pas un plateau e-logiPOLY.', array( 'status' => 404 ) );
 			}
-			$e   = new self( $p, $s );
-			$res = $fn( $e );
-			if ( ! is_wp_error( $res ) ) {
+			$e      = new self( $p, $s );
+			$before = wp_json_encode( $s );
+			$res    = $fn( $e );
+			// 1.9.0 : on n'écrit l'état que s'il a changé (moins de charge quand toute une classe joue).
+			if ( ! is_wp_error( $res ) && wp_json_encode( $e->s ) !== $before ) {
 				ELP_DB::save( $p['id'], $e->s );
 			}
 			return $res;

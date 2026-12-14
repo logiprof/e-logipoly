@@ -17,6 +17,7 @@ class ELP_Hooks {
 		add_filter( 'logipoly_partie_badge', array( __CLASS__, 'badge' ), 10, 2 );
 		add_filter( 'logipoly_partie_row_actions', array( __CLASS__, 'row_actions' ), 10, 3 );
 		add_filter( 'logipoly_app_redirect', array( __CLASS__, 'redirect' ), 10, 2 );
+		add_filter( 'logipoly_round_done', array( __CLASS__, 'round_done' ), 10, 2 );
 	}
 
 	/** « Nouvelle partie » : plateau physique ou e-logiPOLY. */
@@ -69,5 +70,24 @@ class ELP_Hooks {
 	public static function redirect( $url, $code ) {
 		$p = LP_DB::partie_by_code( $code );
 		return ( $p && ELP_DB::is_virtual( $p['id'] ) ) ? ELP_Front::url( $code ) : $url;
+	}
+
+	/** LogiPOLY 1.11 : pour un plateau virtuel, le tour de table est compté par e-logiPOLY. */
+	public static function round_done( $done, $pid ) {
+		static $busy = false;
+		if ( $busy || ! ELP_DB::is_virtual( $pid ) ) {
+			return $done;
+		}
+		$busy = true;
+		global $wpdb;
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . LP_DB::t( 'parties' ) . ' WHERE id = %d', (int) $pid ), ARRAY_A ); // phpcs:ignore
+		$s   = ELP_DB::load( $pid );
+		$out = $done;
+		if ( $row && is_array( $s ) ) {
+			$e   = new ELP_Engine( $row, $s );
+			$out = 'jeu' !== $e->s['statut'] || $e->round_done();
+		}
+		$busy = false;
+		return $out;
 	}
 }
