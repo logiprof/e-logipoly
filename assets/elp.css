@@ -323,3 +323,33 @@ html,body{overflow-x:hidden;max-width:100%}
 .ptitres .pt.hyp{opacity:.65}
 .ptitres button.pt{cursor:pointer}
 .banner.offre{border-left:4px solid var(--jaune)}
+/* 1.11.0 : tablette et ordinateur : l'interface s'adapte à la largeur de l'écran */
+@media (min-width:640px){
+  .elp-app #elp{max-width:none}
+  .top{padding-left:max(14px,calc(50vw - 720px));padding-right:max(14px,calc(50vw - 720px))}
+  main{width:100%;max-width:760px;margin:0 auto;padding:16px 20px 96px}
+  .modal{align-items:center;padding:20px}
+  .sheet{border-radius:20px;max-width:640px;max-height:88vh}
+  .tabs button{max-width:170px;font-size:13px}
+}
+@media (min-width:900px){
+  main{max-width:1480px;padding:18px 24px 28px}
+  .wgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(380px,480px);gap:24px;align-items:start}
+  .wleft{position:sticky;top:76px}
+  .wleft .boardwrap{max-width:calc(100vh - 190px);margin:0 auto}
+  .wleft .legend,.wleft .boardtools{max-width:calc(100vh - 190px);margin-left:auto;margin-right:auto}
+  .wright .turn{margin-top:0}
+  .wright>.banner:first-child,.wright>.undo:first-child{margin-top:0}
+  .tabs.inl{position:static;box-shadow:none;background:transparent;justify-content:flex-start;gap:6px;margin:16px 0 10px;padding:0;flex-wrap:wrap}
+  .tabs.inl button{flex:0 0 auto;max-width:none;flex-direction:row;padding:8px 14px;border-radius:99px;background:#fff;box-shadow:0 0 0 1px var(--ligne);font-size:14px}
+  .tabs.inl button[aria-current="page"]{background:var(--anth);color:#fff;box-shadow:none}
+  .tabs.inl button[aria-current="page"]::before{display:none}
+  .tabs.inl .badge{position:static;margin-left:6px}
+  .wtab .boardtools{display:none}
+}
+@media (min-width:900px){main.narrow{max-width:760px;padding-bottom:40px}}
+@media (min-width:640px){
+  .join{max-width:620px;margin-left:auto;margin-right:auto;width:100%}
+  .backbar{padding-left:max(12px,calc(50vw - 310px));padding-right:max(12px,calc(50vw - 310px))}
+}
+@media (min-width:900px){.qtext{font-size:21px}.choice{font-size:16px}.sheet{max-width:720px}}

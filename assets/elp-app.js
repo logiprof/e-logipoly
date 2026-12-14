@@ -257,15 +257,17 @@
     root.querySelectorAll('[data-keep]').forEach(function (el) { keep[el.getAttribute('data-keep')] = el.value; });
     var my = P(me());
     var h = '<header class="top"><img src="' + esc(C.icone) + '" alt="" style="height:30px"><div class="who"><span class="dot" style="background:' + my.couleur + '"></span> ' + esc(my.prenom) +
-      '<small>' + esc(D.partie.nom) + (D.online ? (D.statut === 'jeu' ? ' · fin dans <span data-mmss="' + D.fin_at + '"></span>' : ' · en ligne') : ' · plateau ' + D.partie.plateau + ' · ' + esc(D.partie.code)) + '</small></div><div class="cash' + (my.argent < 0 ? ' neg' : '') + '">' + my.argent + ' $</div><button class="btn sm" data-sheet="regles" aria-label="Règles du jeu" style="min-height:36px;padding:4px 10px;background:transparent;color:#fff;border-color:#fff">?</button></header><main>';
+      '<small>' + esc(D.partie.nom) + (D.online ? (D.statut === 'jeu' ? ' · fin dans <span data-mmss="' + D.fin_at + '"></span>' : ' · en ligne') : ' · plateau ' + D.partie.plateau + ' · ' + esc(D.partie.code)) + '</small></div><div class="cash' + (my.argent < 0 ? ' neg' : '') + '">' + my.argent + ' $</div><button class="btn sm" data-sheet="regles" aria-label="Règles du jeu" style="min-height:36px;padding:4px 10px;background:transparent;color:#fff;border-color:#fff">?</button></header><main' + (D.statut === 'attente' ? ' class="narrow"' : '') + '>';
+    var W = wide() && D.statut !== 'attente';
     if (D.statut === 'attente') h += lobby();
+    else if (W) h += wideView();
     else if (tab === 'plateau') h += boardView();
     else if (tab === 'titres') h += titresView();
     else if (tab === 'cartes') h += cartesView();
     else if (tab === 'joueurs') h += joueursView();
     else h += journalView();
     h += '</main>';
-    if (D.statut !== 'attente') {
+    if (D.statut !== 'attente' && !W) {
       var nOff = (D.offres || []).filter(function (o) { return o.a === me(); }).length;
       h += '<nav class="tabs" aria-label="Sections">' + [['plateau', 'Plateau'], ['titres', 'Mes titres'], ['cartes', 'Cartes'], ['joueurs', 'Joueurs'], ['journal', 'Journal']].map(function (t) {
         var badge = (t[0] === 'titres' || t[0] === 'joueurs') && nOff ? '<span class="badge">' + nOff + '</span>' : (t[0] === 'cartes' && D.moi.cartes.length ? '<span class="badge" style="background:var(--q)">' + D.moi.cartes.length + '</span>' : '');
@@ -273,7 +275,7 @@
       }).join('') + '</nav>';
     }
     var board = root.querySelector('.elp-board');
-    var keepBoard = board && tab === 'plateau' && D.statut !== 'attente';
+    var keepBoard = board && (tab === 'plateau' || W) && D.statut !== 'attente';
     var bsig = String(cases && cases.length);
     if (keepBoard && bsig === boardSig) {
       // On garde le plateau (les pions glissent) : on remplace le reste.
@@ -361,13 +363,34 @@
     return '<img class="logo" src="' + esc(C.logo) + '" alt="" style="width:62%">' + B.dice(D.des) + '<div style="font-size:3.4cqw;font-weight:700;line-height:1.2">' + t + '</div>';
   }
 
-  function boardView() {
+  // 1.11.0 : tablette en paysage et ordinateur : le plateau à gauche, le tour et les onglets à droite.
+  var WIDEQ = window.matchMedia ? window.matchMedia('(min-width: 900px)') : null;
+  function wide() { return !!(WIDEQ && WIDEQ.matches); }
+  if (WIDEQ) {
+    var onW = function () { boardSig = ''; if (D) render(); };
+    if (WIDEQ.addEventListener) WIDEQ.addEventListener('change', onW); else if (WIDEQ.addListener) WIDEQ.addListener(onW);
+  }
+  function wideView() {
+    var t = tab === 'plateau' ? 'joueurs' : tab;
+    var nOff = (D.offres || []).filter(function (o) { return o.a === me(); }).length;
+    var nav = '<nav class="tabs inl" aria-label="Sections">' + [['titres', 'Mes titres'], ['cartes', 'Cartes'], ['joueurs', 'Joueurs'], ['journal', 'Journal']].map(function (x) {
+      var badge = (x[0] === 'titres' || x[0] === 'joueurs') && nOff ? '<span class="badge">' + nOff + '</span>' : (x[0] === 'cartes' && D.moi.cartes.length ? '<span class="badge" style="background:var(--q)">' + D.moi.cartes.length + '</span>' : '');
+      return '<button data-tab="' + x[0] + '"' + (t === x[0] ? ' aria-current="page"' : '') + '>' + x[1] + badge + '</button>';
+    }).join('') + '</nav>';
+    var body = t === 'titres' ? titresView() : t === 'cartes' ? cartesView() : t === 'joueurs' ? joueursView() : journalView();
+    return '<div class="wgrid"><div class="wleft">' + boardPart() + '</div><div class="wright">' + sidePart(t === 'titres' || t === 'joueurs') + nav + '<div class="wtab">' + body + '</div></div></div>';
+  }
+  function boardView() { return boardPart() + sidePart(false); }
+  function boardPart() {
     var h = '<div class="boardwrap">' + B.render(cases || [], D, { mode: 'phone', me: me(), services: C.services, logo: C.logo }) + '</div>';
     h += '<div class="boardtools"><button class="btn sm" data-big="1">Voir le plateau en grand</button></div>';
     h += '<div class="legend" aria-label="Les pions">' + D.joueurs.filter(function (j) { return !j.elim; }).map(function (j) {
       return '<button class="' + (j.id === D.tour ? 'cur' : '') + (j.id === me() ? ' me' : '') + '" data-pawn="' + j.pos + '" aria-label="' + esc(j.prenom) + ', case ' + esc((caseOf(j.pos) || {}).nom || '') + '"><span class="ini" style="background:' + j.couleur + '">' + esc(j.prenom.charAt(0).toUpperCase()) + '</span>' + esc(j.prenom) + (j.id === me() ? ' (toi)' : '') + ' <small>' + esc((caseOf(j.pos) || {}).nom || '') + '</small></button>';
     }).join('') + '</div>';
-    h += offresBanner();
+    return h;
+  }
+  function sidePart(noOffers) {
+    var h = noOffers ? '' : offresBanner();
     if (D.fin_tour) h += '<p class="banner">Dernier tour de table : la partie se termine quand chacun a joué le même nombre de tours.</p>';
     if (D.annuler) h += '<button class="undo" data-undo="' + D.annuler.id + '"><span aria-hidden="true">↶</span><span>Annuler : ' + esc(D.annuler.label) + '</span></button>';
     h += '<section class="turn' + (D.tour === me() ? ' mine' : '') + '" aria-live="polite">' + panel() + ruleBox(RU.forState(D, me(), cases)) + '</section>';
