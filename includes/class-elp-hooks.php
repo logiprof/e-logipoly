@@ -18,6 +18,7 @@ class ELP_Hooks {
 		add_filter( 'logipoly_partie_row_actions', array( __CLASS__, 'row_actions' ), 10, 3 );
 		add_filter( 'logipoly_app_redirect', array( __CLASS__, 'redirect' ), 10, 2 );
 		add_filter( 'logipoly_round_done', array( __CLASS__, 'round_done' ), 10, 2 );
+		add_filter( 'logipoly_classement', array( __CLASS__, 'classement' ), 10, 2 );
 	}
 
 	/** « Nouvelle partie » : plateau physique ou e-logiPOLY. */
@@ -89,5 +90,39 @@ class ELP_Hooks {
 		}
 		$busy = false;
 		return $out;
+	}
+
+	/** Classement du PDF des questions : argent tenu par l'appli, toujours complet. */
+	public static function classement( $rk, $p ) {
+		$pid = (int) $p['id'];
+		if ( ! ELP_DB::is_virtual( $pid ) ) {
+			return $rk;
+		}
+		$s = ELP_DB::load( $pid );
+		if ( ! is_array( $s ) ) {
+			return $rk;
+		}
+		$e    = new ELP_Engine( $p, $s );
+		$byid = array();
+		foreach ( (array) $rk['joueurs'] as $x ) {
+			$byid[ (int) $x['id'] ] = $x;
+		}
+		$out = array();
+		foreach ( $e->ranking() as $r ) {
+			$base  = $byid[ (int) $r['id'] ] ?? array( 'justes' => 0, 'vues' => 0, 'nb_titres' => 0 );
+			$out[] = array_merge(
+				$base,
+				array(
+					'id'      => (int) $r['id'],
+					'prenom'  => $r['prenom'],
+					'couleur' => $r['couleur'],
+					'argent'  => (int) $r['argent'],
+					'titres'  => (int) $r['titres'],
+					'fortune' => (int) $r['fortune'],
+					'elim'    => ! empty( $r['elim'] ),
+				)
+			);
+		}
+		return $out ? array( 'complet' => true, 'joueurs' => $out ) : $rk;
 	}
 }
