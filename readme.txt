@@ -4,7 +4,7 @@ Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 8.1
 Requires Plugins: logipoly
-Stable tag: 1.8.1
+Stable tag: 1.8.2
 License: GPLv2 or later
 
 La version entièrement virtuelle de logiPOLY : plateau, dés, pions et argent sur le téléphone, et une vue beamer pour la classe.
@@ -23,6 +23,12 @@ e-logiPOLY s'appuie entièrement sur LogiPOLY (1.9.2 ou plus récent) : mêmes p
 * Fin de partie : classement par fortune (argent + titres au prix d'achat) et PDF des questions.
 
 == Changelog ==
+
+= 1.8.2 =
+* Toutes les fenêtres ont un bouton × toujours visible et une poignée ; comme sur iPhone, tirer la fenêtre vers le bas la referme. Une question refermée se rouvre avec « Ouvrir la question » ; la correction refermée compte comme « J'ai vu ».
+* Quitter la partie avec double validation (« Quitter la partie ? » puis « Vraiment quitter ? »), aussi dans les parties de classe : en attente, la place se libère ; en jeu, le joueur est retiré et ses titres retournent à la banque. Bouton aussi dans la salle d'attente.
+* Plateau terminé (un seul joueur restant) : classement affiché sur les téléphones au lieu de « Lancer les dés ».
+* Salle d'attente en ligne, création de partie et inscription : barre « ← Retour » toujours visible en haut.
 
 = 1.8.1 =
 * Règles du début : bouton × à chaque étape de la présentation en 6 étapes (plus seulement « Passer » à la première) et sur la fenêtre « Les règles ». La présentation ne revient pas ensuite ; « Les règles en 6 étapes » permet de la revoir.

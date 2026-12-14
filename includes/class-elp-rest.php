@@ -237,7 +237,25 @@ class ELP_Rest {
 		}
 		list( $p, $j ) = $m;
 		ELP_Online::device_clear( (string) $req->get_param( 'dev' ) );
-		if ( ! ELP_Online::is_online( $p ) || self::ended( $p ) ) {
+		if ( self::ended( $p ) ) {
+			return self::out( array( 'ok' => true ) );
+		}
+		if ( ! ELP_Online::is_online( $p ) ) {
+			// Partie de classe : en attente, la place se libère ; en jeu, le joueur est retiré (titres à la banque).
+			ELP_Engine::with(
+				$p,
+				function ( $e ) use ( $j ) {
+					$id = (int) $j['id'];
+					if ( 'attente' === $e->s['statut'] ) {
+						LP_Game::remove( $e->p, $id );
+						unset( $e->s['j'][ (string) $id ] );
+						$e->sync_players();
+					} elseif ( 'jeu' === $e->s['statut'] && isset( $e->s['j'][ (string) $id ] ) && empty( $e->s['j'][ (string) $id ]['elim'] ) ) {
+						$e->bankrupt( $id, 'retrait' );
+					}
+					return true;
+				}
+			);
 			return self::out( array( 'ok' => true ) );
 		}
 		ELP_Engine::with(

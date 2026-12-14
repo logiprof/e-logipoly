@@ -1838,6 +1838,7 @@ class ELP_Engine {
 			'tour'    => $this->current(),
 			'phase'   => $this->s['phase'],
 			'fin_auto' => 'fin' === $this->s['phase'] ? (int) ( $this->s['fin_auto'] ?? 0 ) : 0,
+			'classement' => 'fin' === $this->s['statut'] ? $this->ranking() : array(),
 			'qok'     => ! empty( $this->s['qok'] ),
 			'des'     => $this->s['des'],
 			'joueurs' => $players,

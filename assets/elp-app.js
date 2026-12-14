@@ -75,7 +75,7 @@
     clearTimeout(salleT);
     api('salle', { dev: DEV }).then(function (d) {
       salleData = Object.assign({}, d, { catalogue: (salleData || {}).catalogue });
-      var h = '<div class="join"><img class="logo" src="' + esc(C.logo) + '" alt="logiPOLY"><h1 style="text-align:center;font-size:22px">Jouer en ligne</h1>' +
+      var h = '<div class="backbar"><button class="btn sm" data-go="home0">← Accueil</button></div>' + '<div class="join"><img class="logo" src="' + esc(C.logo) + '" alt="logiPOLY"><h1 style="text-align:center;font-size:22px">Jouer en ligne</h1>' +
         '<p class="muted" style="text-align:center;margin:0">Rejoins une partie qui attend des joueurs, ou crée la tienne. Pas de messagerie : seulement le jeu.</p>';
       if (err) h += '<p class="err" role="alert">' + esc(err) + '</p>';
       if (d.moi && S.jeton) h += '<button class="btn y w" data-go="reprendre">Reprendre ma partie</button>';
@@ -101,7 +101,7 @@
     var L = err ? lastCreer : {};
     function sel(v, def) { return (L[v] !== undefined ? L[v] : def); }
     var cols = (salleData && salleData.couleurs) || [];
-    var h = '<div class="join"><img class="logo" src="' + esc(C.logo) + '" alt="logiPOLY"><h1 style="text-align:center;font-size:22px">' + (solo ? 'Contre l’ordinateur' : 'Créer une partie en ligne') + '</h1>' +
+    var h = '<div class="backbar"><button class="btn sm" data-go="salle">← Retour</button></div>' + '<div class="join"><img class="logo" src="' + esc(C.logo) + '" alt="logiPOLY"><h1 style="text-align:center;font-size:22px">' + (solo ? 'Contre l’ordinateur' : 'Créer une partie en ligne') + '</h1>' +
       '<form id="f-creer" class="card" style="display:flex;flex-direction:column;gap:12px" data-solo="' + (solo ? 1 : 0) + '">' +
       '<label for="pseudo"><b>Ton pseudo</b> <span class="muted">(2 à 16 caractères, pas ton nom complet)</span></label><input id="pseudo" maxlength="16" autocomplete="nickname" value="' + esc(S.pseudo || '') + '">' +
       '<fieldset style="border:0;padding:0;margin:0"><legend><b>La couleur de ton pion</b></legend><div class="colors">' + cols.map(function (c, k) { return '<label><input type="radio" name="couleur" value="' + c.key + '"' + ((L.couleur ? L.couleur === c.key : k === 0) ? ' checked' : '') + '><span class="dot" style="background:' + c.hex + '"></span>' + esc(c.label) + '</label>'; }).join('') + '</div></fieldset>' +
@@ -151,9 +151,21 @@
     api('salle', { dev: DEV, catalogue: 1 }).then(function (d) { salleData = d; cb(); }).catch(function (er) { toast(er.message); });
   }
 
-  function quitOnline() {
-    if (!window.confirm('Quitter la partie ? ' + (D && D.statut === 'jeu' ? 'L’ordinateur jouera à ta place.' : 'Ta place se libère.'))) return;
-    api('quitter', { jeton: S.jeton, dev: DEV }).catch(function () {}).then(function () { stopPoll(); S = {}; save(); D = null; cases = null; viewSalle(); });
+  /** Quitter la partie, en deux temps : explication, puis confirmation. */
+  function quitOnline(step) {
+    var jeu = D && D.statut === 'jeu';
+    var why = D && D.online ? (jeu ? 'L’ordinateur jouera à ta place jusqu’à la fin.' : 'Ta place se libère pour un autre joueur.') : (jeu ? 'Tu es retiré du plateau : tes titres retournent à la banque et tu ne pourras plus rejouer dans cette partie.' : 'Ta place se libère sur ce plateau.');
+    if (!step) {
+      openSheet('<h2>Quitter la partie ?</h2><p>' + why + '</p><button class="btn ko w" data-go="quitter2">Quitter</button><button class="btn w" style="margin-top:8px" data-close>Annuler</button>');
+      return;
+    }
+    if (step === 2) {
+      openSheet('<h2>Vraiment quitter ?</h2><p>Cette action ne peut pas être annulée.</p><button class="btn ko w" data-go="quitter3">Oui, je quitte la partie</button><button class="btn w" style="margin-top:8px" data-close>Non, je reste</button>');
+      return;
+    }
+    closeSheet();
+    var online = D && D.online;
+    api('quitter', { jeton: S.jeton, dev: DEV }).catch(function () {}).then(function () { stopPoll(); S = {}; save(); D = null; cases = null; if (online) viewSalle(); else viewJoin(); });
   }
 
   function join(code) {
@@ -164,7 +176,7 @@
 
   function viewRegister(j, err) {
     var taken = {}; (j.joueurs || []).forEach(function (p) { taken[p.couleur] = 1; });
-    var h = '<div class="join"><img class="logo" src="' + esc(C.logo) + '" alt="logiPOLY">' +
+    var h = '<div class="backbar"><button class="btn sm" data-go="join">← Changer de code</button></div>' + '<div class="join"><img class="logo" src="' + esc(C.logo) + '" alt="logiPOLY">' +
       '<div class="card"><h2 style="font-size:18px">' + esc(j.partie.nom) + ' · plateau ' + j.partie.plateau + '</h2>' +
       (j.commence ? '<p class="muted">La partie a déjà commencé : un nouveau joueur part de GO avec 1 500 $.</p>' : '') + '</div>';
     if ((j.joueurs || []).length) {
@@ -278,7 +290,8 @@
     return '<div class="card" style="text-align:center"><img src="' + esc(C.logo) + '" alt="logiPOLY" style="width:200px"><h2 style="margin:10px 0 4px">En attente des joueurs</h2><p class="muted">Les autres joueurs scannent le QR code de la fiche ou tapent le code <b class="money">' + esc(D.partie.code) + '</b>.</p></div>' +
       '<div class="plist" style="margin:12px 0">' + js.map(function (j) { return '<div class="prow"><span class="dot" style="background:' + j.couleur + '"></span><span class="nm">' + esc(j.prenom) + '</span><span class="muted">1 500 $</span></div>'; }).join('') + '</div>' +
       '<button class="btn q w" data-intro="0" style="margin-bottom:10px">Les règles en 6 étapes</button>' +
-      (js.length >= 2 ? '<button class="btn y w" data-act="demarrer">Commencer la partie (' + js.length + ' joueurs)</button><p class="muted" style="text-align:center">Tout le monde est là ? Un seul joueur touche le bouton.</p>' : '<p class="muted" style="text-align:center">Il faut au moins 2 joueurs.</p>');
+      (js.length >= 2 ? '<button class="btn y w" data-act="demarrer">Commencer la partie (' + js.length + ' joueurs)</button><p class="muted" style="text-align:center">Tout le monde est là ? Un seul joueur touche le bouton.</p>' : '<p class="muted" style="text-align:center">Il faut au moins 2 joueurs.</p>') +
+      '<button class="btn w" style="margin-top:10px" data-go="quitter">Quitter la partie</button>';
   }
 
   /* ---------------- Plateau en grand (zoom 1×, 1,6×, 2,5×) ---------------- */
@@ -359,6 +372,9 @@
   /** Panneau d'action selon la situation. */
   function panel() {
     var p = D.p, id = me(), cur = D.tour, mine = cur === id, my = P(id);
+    if (D.statut === 'fin') {
+      return '<h2>Partie terminée sur ce plateau</h2><div class="plist rank">' + (D.classement || []).map(function (r) { return '<div class="prow' + (r.id === id ? ' cur' : '') + (r.elim ? ' out' : '') + '"><span class="nm">' + esc(r.prenom) + '<small>argent ' + r.argent + ' $ · titres ' + r.titres + ' $</small></span><span class="money">' + r.fortune + ' $</span></div>'; }).join('') + '</div><p class="muted">Le PDF des questions arrive quand l’enseignant termine la partie.</p>';
+    }
     if (my.elim) return '<h2>Tu es éliminé</h2><p>Tu peux suivre la partie jusqu’au bout.</p>';
     if (p) {
       var c = caseOf(p.case) || {};
@@ -460,7 +476,7 @@
     var js = D.joueurs.slice().sort(function (a, b) { return (a.elim - b.elim) || (b.fortune - a.fortune); });
     return '<div class="plist">' + js.map(function (j) {
       return '<div class="prow' + (j.id === D.tour ? ' cur' : '') + (j.elim ? ' out' : '') + '"><span class="dot" style="background:' + j.couleur + '"></span><span class="nm">' + esc(j.prenom) + '<small>' + esc((caseOf(j.pos) || {}).nom || '') + (j.qin ? ' · quarantaine' : '') + (j.skip ? ' · passe son tour' : '') + (j.bot ? ' · ordinateur' : (j.enligne ? '' : ' · hors ligne')) + '</small></span><span style="text-align:right"><span class="money' + (j.argent < 0 ? ' neg' : '') + '">' + j.argent + ' $</span><br><span class="muted" style="font-size:12px">fortune ' + j.fortune + ' $ · ' + j.titres + ' titres</span></span></div>';
-    }).join('') + '</div>' + (D.online ? '<button class="btn w" style="margin-top:16px" data-go="quitter">Quitter la partie</button>' : '');
+    }).join('') + '</div>' + (D.statut !== 'fin' && !(P(me()) || {}).elim ? '<button class="btn w" style="margin-top:16px" data-go="quitter">Quitter la partie</button>' : '');
   }
 
   function journalView() {
@@ -469,12 +485,39 @@
 
   /* ---------------- Fenêtres ---------------- */
 
+  /** Comme sur iPhone : tirer la fenêtre vers le bas (depuis le haut) la referme. */
+  function swipeClose(panel, onClose) {
+    if (!panel) return;
+    var y0 = 0, dy = 0, t0 = 0, on = false;
+    panel.addEventListener('touchstart', function (e) {
+      if (e.touches.length !== 1 || (!e.target.closest('.grab') && panel.scrollTop > 0)) return;
+      y0 = e.touches[0].clientY; dy = 0; t0 = Date.now(); on = true; panel.style.transition = 'none';
+    }, { passive: true });
+    panel.addEventListener('touchmove', function (e) {
+      if (!on) return;
+      dy = e.touches[0].clientY - y0;
+      if (dy <= 0) { panel.style.transform = ''; return; }
+      if (e.cancelable) e.preventDefault();
+      panel.style.transform = 'translateY(' + dy + 'px)';
+    }, { passive: false });
+    function end() {
+      if (!on) return; on = false;
+      var v = dy / Math.max(1, Date.now() - t0);
+      panel.style.transition = 'transform .22s ease';
+      if (dy > 110 || (dy > 40 && v > 0.6)) { panel.style.transform = 'translateY(110%)'; setTimeout(onClose, 200); }
+      else panel.style.transform = '';
+    }
+    panel.addEventListener('touchend', end); panel.addEventListener('touchcancel', end);
+  }
+
   function openSheet(html, cls) {
     closeSheet();
     var m = document.createElement('div'); m.className = 'modal'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true');
-    m.innerHTML = '<div class="sheet ' + (cls || '') + '">' + html + '</div>';
+    var x = html.indexOf('class="sx"') >= 0 ? '' : (html.indexOf('data-vu=') >= 0 ? '<button type="button" class="sx" data-vu="1" aria-label="Fermer">×</button>' : '<button type="button" class="sx" data-close aria-label="Fermer">×</button>');
+    m.innerHTML = '<div class="sheet ' + (cls || '') + '"><div class="grab" aria-hidden="true"></div>' + x + html + '</div>';
     document.body.appendChild(m); sheet = m;
-    var f = m.querySelector('button, input'); if (f) f.focus();
+    swipeClose(m.querySelector('.sheet'), function () { if (sheet !== m) return; if (/^corr/.test(m.getAttribute('data-k') || '')) seen(); else hideSheet(); });
+    var f = m.querySelector('button:not(.sx), input'); if (f) f.focus({ preventScroll: true });
   }
   function closeSheet() { if (sheet) sheet.remove(); sheet = null; }
 
@@ -491,6 +534,7 @@
     var auto = p && p.type === 'question' && (
       (p.phase === 'repondre' && (p.qui === id || (p.duel && p.duel.indexOf(id) >= 0 && !(p.reps || {})[id]) || p.aide === id)) ||
       (p.phase === 'vote' && (p.votants || []).indexOf(id) >= 0 && !p.voted));
+    if (auto && qHidden === qKey(p)) { if (sheet && sheet.getAttribute('data-k') === 'q') closeSheet(); return; }
     if (auto) { questionSheet(); return; }
     if (sheet && sheet.getAttribute('data-k') === 'q') closeSheet();
     var ev = D.dernier;
@@ -537,9 +581,12 @@
     openSheet(h + '<button class="btn y w" data-close>OK</button>');
   }
 
+  var qHidden = null;
+  function qKey(p) { return 'q' + p.tid + p.phase + (p.qui) + (p.voted ? 'v' : ''); }
+  function hideSheet() { if (sheet && sheet.getAttribute('data-k') === 'q') qHidden = sheet.getAttribute('data-key'); closeSheet(); }
   function questionSheet() {
     var p = D.p, id = me(), q = p.q, duel = p.duel && p.duel.length;
-    var key = 'q' + p.tid + p.phase + (p.qui) + (p.voted ? 'v' : '');
+    var key = qKey(p);
     if (sheet && sheet.getAttribute('data-key') === key) return;
     var h = '<div class="qhead"><h2>' + (p.phase === 'vote' ? 'Vote · ' + nm(p.qui) : duel ? 'Duel' : p.aide === id ? 'Tu aides ' + nm(p.qui) : 'Carte Question') + '</h2>' + until(p.fin) + '</div>';
     if (q.repere || q.theme) h += '<p class="muted" style="margin:0 0 6px">' + esc([q.repere, q.theme].filter(Boolean).join(' · ')) + '</p>';
@@ -669,13 +716,14 @@
 
   document.addEventListener('click', function (e) {
     var t = e.target.closest('button, a, [data-case]');
-    if (!t) { if (e.target.classList.contains('modal')) { if (sheet && /^corr/.test(sheet.getAttribute('data-k') || '')) seen(); else closeSheet(); } return; }
+    if (!t) { if (e.target.classList.contains('modal')) { if (sheet && /^corr/.test(sheet.getAttribute('data-k') || '')) seen(); else hideSheet(); } return; }
     if (t.dataset.vu) { seen(); return; }
     if (t.dataset.introdone) { try { localStorage.setItem(introKey(), '1'); } catch (er) {} }
     if (t.dataset.intro !== undefined) { introSheet(+t.dataset.intro); return; }
-    if (t.hasAttribute('data-close')) { closeSheet(); return; }
+    if (t.hasAttribute('data-close')) { hideSheet(); return; }
     if (t.dataset.go === 'join') { S = { pseudo: S.pseudo }; save(); viewJoin(); return; }
     if (t.dataset.go === 'salle') { viewSalle(); return; }
+    if (t.dataset.go === 'home0') { clearTimeout(salleT); viewJoin(); return; }
     if (t.dataset.go === 'creer') { withCatalogue(function () { viewCreer(false); }); return; }
     if (t.dataset.go === 'ordi') { withCatalogue(function () { viewCreer(true); }); return; }
     if (t.dataset.msel) {
@@ -685,6 +733,8 @@
     }
     if (t.dataset.go === 'reprendre') { poll(true); return; }
     if (t.dataset.go === 'quitter') { quitOnline(); return; }
+    if (t.dataset.go === 'quitter2') { quitOnline(2); return; }
+    if (t.dataset.go === 'quitter3') { quitOnline(3); return; }
     if (t.dataset.go === 'accueil') { S = { pseudo: S.pseudo }; save(); D = null; cases = null; viewJoin(); return; }
     if (t.dataset.joincode) { S.code = t.dataset.joincode; save(); api('join', { code: t.dataset.joincode }).then(function (j) { viewRegister(j); }).catch(function (er) { viewSalle(er.message); }); return; }
     if (t.dataset.reclaim) { api('reclaim', { code: S.code, joueur: +t.dataset.reclaim }).then(function (r) { S.jeton = r.jeton; save(); cases = null; poll(true); }).catch(function (er) { toast(er.message); }); return; }
@@ -694,7 +744,7 @@
     if (t.dataset.zoom) { bigZoom = Math.max(1, Math.min(2.5, bigZoom + (+t.dataset.zoom) * 0.75)); sizeBig(); return; }
     if (t.dataset.pawn !== undefined && cases) { pawnSheet(+t.dataset.pawn); return; }
     if (t.dataset.case !== undefined && cases) { caseSheet(+t.dataset.case); return; }
-    if (t.dataset.sheet === 'q') { closeSheet(); questionSheet(); return; }
+    if (t.dataset.sheet === 'q') { qHidden = null; closeSheet(); questionSheet(); return; }
     if (t.dataset.sheet === 'choix') { choixSheet(); return; }
     if (t.dataset.sheet === 'offre') { offreSheet(+t.dataset.titre); return; }
     if (t.dataset.sheet === 'hotline') { hotlineSheet(); return; }
