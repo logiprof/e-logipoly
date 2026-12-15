@@ -245,14 +245,35 @@
      puis s'arrêtent sur le résultat. Les pions attendent la fin de l'animation pour avancer. */
   var SHAKE_MS = 1400, hold = 0, started = {};
   function rnd() { return 1 + Math.floor(Math.random() * 6); }
+  /* 1.12.0 : les dés roulent dès qu'on touche « Lancer les dés », avant la réponse du serveur. */
+  var preT0 = 0;
+  function preRoll(el, rolling) {
+    if (!el || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+    preT0 = Date.now();
+    el.setAttribute('data-k', 'pre'); el.hidden = false; el.classList.add('shaking');
+    document.body.classList.add('elp-rolling');
+    (function spin() {
+      if (el.getAttribute('data-k') !== 'pre') return;
+      if (Date.now() - preT0 > 6000) { stopPre(el); return; }
+      el.innerHTML = '<div class="elp-dice">' + dieFace(rnd()) + dieFace(rnd()) + '</div><span>' + (rolling || '') + '</span>';
+      setTimeout(spin, 120);
+    })();
+  }
+  function stopPre(el) {
+    if (!el || el.getAttribute('data-k') !== 'pre') return;
+    el.hidden = true; el.removeAttribute('data-k'); el.classList.remove('shaking'); document.body.classList.remove('elp-rolling');
+  }
   function rollFx(el, ev, label, rolling, nowSec, keepS) {
     if (!el) return;
-    if (!ev || ev.type !== 'des' || nowSec - ev.t > (keepS || 6)) { el.hidden = true; el.removeAttribute('data-k'); el.classList.remove('shaking'); return; }
+    var pre = el.getAttribute('data-k') === 'pre';
+    if (!ev || ev.type !== 'des' || nowSec - ev.t > (keepS || 6)) { if (pre) return; el.hidden = true; el.removeAttribute('data-k'); el.classList.remove('shaking'); return; }
     var key = ev.t + '|' + ev.j + '|' + ev.des.join('');
     if (el.getAttribute('data-k') === key) return;
+    if (pre && started[key]) return; // ancien lancer : on attend le nouveau
     el.setAttribute('data-k', key);
     el.hidden = false;
     var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (pre && !started[key]) started[key] = preT0;
     if (!started[key]) started[key] = (reduce || nowSec - ev.t > 4) ? -1 : Date.now();
     var t0 = started[key];
     function final() { document.body.classList.remove('elp-rolling'); el.classList.remove('shaking'); el.innerHTML = '<div class="elp-dice land">' + dieFace(ev.des[0]) + dieFace(ev.des[1]) + '</div><span>' + label + '</span>'; }
@@ -270,10 +291,10 @@
 
   /** Dés au centre du plateau, quelques secondes après un lancer (beamer). */
   function showRoll(board, st, label, nowSec, rolling) {
-    rollFx(board && board.querySelector('.elp-roll'), st.dernier, label, rolling, nowSec, 6);
+    rollFx(board && board.querySelector('.elp-roll'), st.lance || st.dernier, label, rolling, nowSec, 6);
   }
 
   function icon(name, size) { return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICON[name] || '').replace(/"C"/g, '"currentColor"') + '</svg>'; }
 
-  window.ELPBoard = { render: render, placePawns: placePawns, paint: paint, fit: fit, dice: dice, die: dieFace, showRoll: showRoll, rollFx: rollFx, icon: icon, esc: esc, center: center };
+  window.ELPBoard = { render: render, placePawns: placePawns, paint: paint, fit: fit, dice: dice, die: dieFace, showRoll: showRoll, rollFx: rollFx, preRoll: preRoll, stopPre: stopPre, icon: icon, esc: esc, center: center };
 })();

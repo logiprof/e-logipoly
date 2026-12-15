@@ -261,7 +261,7 @@ class ELP_Teacher {
 	/** Encadré : nombre de parties en ligne, lien vers leur page. */
 	private static function online_summary() {
 		$open = ELP_Online::open_games();
-		echo '<div class="lp-card"><div class="lp-card-head"><h2>Parties en ligne</h2><a class="button" href="' . esc_url( self::url( 'enligne' ) ) . '">Voir les parties en ligne</a></div><p class="lp-muted" style="margin:0">' . count( $open ) . ' partie' . ( count( $open ) > 1 ? 's' : '' ) . ' ouverte' . ( count( $open ) > 1 ? 's' : '' ) . ' en ce moment (sur ' . (int) ELP_Online::MAX_OPEN . ' au maximum). Les élèves y jouent avec un pseudo, entre eux ou contre l’ordinateur, depuis « Jouer en ligne ».</p></div>';
+		echo '<div class="lp-card"><div class="lp-card-head"><h2>Parties en ligne</h2><a class="button" href="' . esc_url( self::url( 'enligne' ) ) . '">Voir les parties en ligne</a></div><p class="lp-muted" style="margin:0">' . count( $open ) . ' partie' . ( count( $open ) > 1 ? 's' : '' ) . ' ouverte' . ( count( $open ) > 1 ? 's' : '' ) . ' en ce moment (sur ' . (int) ELP_Online::MAX_OPEN . ' au maximum). Les élèves y jouent entre eux avec un pseudo, depuis « Jouer en ligne ».</p></div>';
 	}
 
 	/* ------------------------------------------------------------ En ligne */
@@ -309,7 +309,7 @@ class ELP_Teacher {
 		echo '<li><strong>Vue beamer</strong> : tous les plateaux en mosaïque, avec le classement ; cliquez un plateau pour l’agrandir (question en cours, correction, journal). Depuis le beamer : démarrer un plateau, passer un tour, retirer un joueur, terminer la partie.</li>';
 		echo '<li><strong>Pendant le jeu</strong> : dés, pions, argent, achats, enchères et cartes Chance sont gérés par l’appli. Après chaque question, la correction s’affiche sur tous les téléphones et au beamer ; le jeu reprend après 15 s, ou dès que tous ont touché « J’ai vu ».</li>';
 		echo '<li><strong>Fin</strong> : « Terminer » (ici ou au beamer) affiche le classement par fortune ; chaque plateau reçoit le PDF de ses questions avec les réponses. Les résultats restent dans « Résultats ».</li></ol>';
-		echo '<h2>Les parties en ligne</h2><ul><li>Sur ' . esc_html( $app ) . ', « Jouer en ligne » : les élèves créent ou rejoignent une partie avec un pseudo, choisissent les modules, la durée (20, 40 ou 60 min) et des joueurs ordinateur (facile, moyen, expert). « Jouer contre l’ordinateur » lance une partie seul contre 1 à 5 ordinateurs.</li>';
+		echo '<h2>Les parties en ligne</h2><ul><li>Sur ' . esc_html( $app ) . ', « Jouer en ligne » : les élèves créent ou rejoignent une partie avec un pseudo, choisissent les modules et la durée (20, 40 ou 60 min). Il n’y a pas de partie contre l’ordinateur : l’ordinateur ne joue qu’à la place d’un joueur qui a quitté la partie ou n’est plus connecté.</li>';
 		echo '<li>Questions à choix seulement, corrigées par l’appli. Pseudos filtrés, aucune messagerie, une partie à la fois par téléphone, ' . (int) ELP_Online::MAX_OPEN . ' parties ouvertes au maximum.</li>';
 		echo '<li>Dans « Parties en ligne », vous voyez les parties ouvertes et pouvez en fermer une.</li></ul>';
 		echo '<h2>Mettre cet espace sur une page</h2><p>Créez une page du site et ajoutez-y le code court <code>[' . esc_html( self::TAG ) . ']</code>. Seuls les enseignants et les administrateurs connectés y ont accès.</p></div></div>';

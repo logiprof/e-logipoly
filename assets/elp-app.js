@@ -63,8 +63,8 @@
       '<form id="f-join" class="card" style="display:flex;flex-direction:column;gap:10px"><label for="code"><b>Code du plateau</b> <span class="muted">(4 lettres, sur la fiche)</span></label>' +
       '<input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" value="' + esc(S.code || C.code || '') + '" style="text-transform:uppercase;font-family:var(--disp);font-size:24px;letter-spacing:.2em;text-align:center">' +
       (err ? '<p class="err" role="alert">' + esc(err) + '</p>' : '') + '<button class="btn y w">Rejoindre</button></form>' +
-      '<div class="card" style="display:flex;flex-direction:column;gap:10px"><b>Pas de code ?</b><p class="muted" style="margin:0">Joue en ligne avec des joueurs d’ailleurs, ou contre l’ordinateur. Toutes les questions de la banque, avec propositions de réponse.</p>' +
-      '<button type="button" class="btn q w" data-go="salle">Jouer en ligne</button><button type="button" class="btn w" data-go="ordi">Jouer contre l’ordinateur</button></div></div>';
+      '<div class="card" style="display:flex;flex-direction:column;gap:10px"><b>Pas de code ?</b><p class="muted" style="margin:0">Joue en ligne avec des joueurs d’ailleurs. Questions de la banque, avec propositions de réponse.</p>' +
+      '<button type="button" class="btn q w" data-go="salle">Jouer en ligne</button></div></div>';
   }
 
   /* ---------------- En ligne : salle d'attente, créer une partie ---------------- */
@@ -89,7 +89,7 @@
           '<button class="btn y w" data-joincode="' + esc(g.code) + '">Rejoindre</button></div>';
       }).join('') + '</div>';
       h += '<p class="muted" style="text-align:center">' + d.en_cours + ' partie' + (d.en_cours > 1 ? 's' : '') + ' en cours · ' + (d.attente.length + d.en_cours) + ' / ' + d.max + ' parties ouvertes</p>';
-      h += '<button class="btn q w" data-go="creer">Créer une partie</button><button class="btn w" data-go="ordi">Jouer contre l’ordinateur</button><button class="btn w" data-go="join">J’ai un code de classe</button></div>';
+      h += '<button class="btn q w" data-go="creer">Créer une partie</button><button class="btn w" data-go="join">J’ai un code de classe</button></div>';
       root.innerHTML = h;
       salleT = setTimeout(function () { if (root.querySelector('[data-joincode], [data-go="creer"]') && !root.querySelector('form')) viewSalle(); }, 4000);
     }).catch(function (e) { viewJoin(e.message); });
@@ -107,8 +107,8 @@
       '<fieldset style="border:0;padding:0;margin:0"><legend><b>La couleur de ton pion</b></legend><div class="colors">' + cols.map(function (c, k) { return '<label><input type="radio" name="couleur" value="' + c.key + '"' + ((L.couleur ? L.couleur === c.key : k === 0) ? ' checked' : '') + '><span class="dot" style="background:' + c.hex + '"></span>' + esc(c.label) + '</label>'; }).join('') + '</div></fieldset>' +
       '<label for="duree"><b>Durée de la partie</b></label><select id="duree">' + [20, 40, 60].map(function (n) { return '<option value="' + n + '"' + (n === +sel('duree', 40) ? ' selected' : '') + '>' + n + ' minutes</option>'; }).join('') + '</select>';
     if (!solo) h += '<label for="places"><b>Nombre de joueurs</b> <span class="muted">(toi compris)</span></label><select id="places">' + [2, 3, 4, 5, 6].map(function (n) { return '<option value="' + n + '"' + (n === +sel('places', 4) ? ' selected' : '') + '>' + n + ' joueurs</option>'; }).join('') + '</select>';
-    h += '<label for="ordis"><b>Joueurs ordinateur</b></label><select id="ordis">' + (solo ? [1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5]).map(function (n) { return '<option value="' + n + '"' + (n === +sel('ordis', solo ? 2 : 0) ? ' selected' : '') + '>' + (n ? n + ' ordinateur' + (n > 1 ? 's' : '') : 'Aucun') + '</option>'; }).join('') + '</select>' +
-      '<label for="niveau"><b>Niveau de l’ordinateur</b></label><select id="niveau">' + [['facile', 'Facile : environ 4 bonnes réponses sur 10'], ['moyen', 'Moyen : environ 6 à 7 sur 10'], ['expert', 'Expert : environ 8 à 9 sur 10']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === sel('niveau', 'moyen') ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+    // 1.12.0 : plus de mode « contre l'ordinateur » ni de joueurs ordinateur à la création (demande de Carlos).
+    h += '<input type="hidden" id="ordis" value="0"><input type="hidden" id="niveau" value="moyen">' +
       modPicker(L.modules) +
       (solo ? '' : '<p class="muted" style="margin:0">La partie commence quand elle est complète, ou quand un joueur touche « Commencer ».</p>') +
       (err ? '<p class="err" role="alert">' + esc(err) + '</p>' : '') + '<button class="btn y w">' + (solo ? 'Commencer' : 'Créer la partie') + '</button></form><button class="btn" data-go="salle">Retour</button></div>';
@@ -244,8 +244,9 @@
   function act(op, a) {
     if (busy && op !== 'choisir') return;
     busy = true;
+    if (op === 'lancer') { ensureFx(); B.preRoll(fxEl, 'Tu lances les dés…'); } // les dés roulent dès le toucher
     api('act', { jeton: S.jeton, op: op, a: a || {} }).then(function (d) { busy = false; d.now = d.now || D.now; handle(d, true); })
-      .catch(function (e) { busy = false; toast(e.message); });
+      .catch(function (e) { busy = false; if (op === 'lancer') B.stopPre(fxEl); toast(e.message); });
   }
 
   /* ---------------- Rendu ---------------- */
@@ -341,10 +342,11 @@
 
   /** Grands dés au milieu de l'écran du téléphone, à chaque lancer (tous les joueurs les voient). */
   var fxEl = null;
+  function ensureFx() { if (!fxEl) { fxEl = document.createElement('div'); fxEl.className = 'rollfx'; fxEl.setAttribute('aria-live', 'polite'); fxEl.hidden = true; document.body.appendChild(fxEl); } }
   function diceFx() {
     if (!D || D.statut !== 'jeu') { if (fxEl) fxEl.hidden = true; return; }
-    if (!fxEl) { fxEl = document.createElement('div'); fxEl.className = 'rollfx'; fxEl.setAttribute('aria-live', 'polite'); fxEl.hidden = true; document.body.appendChild(fxEl); }
-    var ev = D.dernier;
+    ensureFx();
+    var ev = D.lance || D.dernier;
     var who = ev && ev.type === 'des' ? (ev.j === me() ? 'Tu' : nm(ev.j)) : '';
     B.rollFx(fxEl, ev, ev && ev.type === 'des' ? who + (ev.j === me() ? ' fais ' : ' fait ') + '<b>' + (ev.des[0] + ev.des[1]) + '</b>' + (ev.des[0] === 6 && ev.des[1] === 6 ? ' · double 6 !' : '') : '', who + (ev && ev.j === me() ? ' lances' : ' lance') + ' les dés…', now(), 3.4);
   }
@@ -620,6 +622,7 @@
   function closeSheet() { if (sheet) sheet.remove(); sheet = null; }
 
   /** Fenêtres automatiques : question à laquelle je réponds, vote, carte Chance, verdict. */
+  var modalT = null;
   function modals() {
     var p = D.p, id = me();
     // Correction de la dernière question : sur tous les téléphones, avant tout le reste.
@@ -637,6 +640,8 @@
     if (auto && qHidden === qKey(p)) { if (sheet && sheet.getAttribute('data-k') === 'q') closeSheet(); return; }
     if (auto) { questionSheet(); return; }
     if (sheet && sheet.getAttribute('data-k') === 'q') closeSheet();
+    // Les dés roulent encore : la carte Chance, l'achat… s'ouvrent quand ils sont posés.
+    if (document.body.classList.contains('elp-rolling')) { clearTimeout(modalT); modalT = setTimeout(function () { if (D) modals(); }, 400); return; }
     var ev = D.dernier;
     if (ev && ev.n !== seenEvt) {
       var first = seenEvt === -1; seenEvt = ev.n;
@@ -853,7 +858,7 @@
     if (t.dataset.go === 'salle') { viewSalle(); return; }
     if (t.dataset.go === 'home0') { clearTimeout(salleT); viewJoin(); return; }
     if (t.dataset.go === 'creer') { withCatalogue(function () { viewCreer(false); }); return; }
-    if (t.dataset.go === 'ordi') { withCatalogue(function () { viewCreer(true); }); return; }
+    if (t.dataset.go === 'ordi') { withCatalogue(function () { viewCreer(false); }); return; }
     if (t.dataset.msel) {
       var ps = t.dataset.msel.split('|'), boxes = document.querySelectorAll('input[name="mod"][data-y="' + ps[0] + '"]');
       boxes.forEach(function (x) { if (ps[1] === '*') x.checked = true; else if (ps[1] === '-') x.checked = false; else if (x.getAttribute('data-o') === ps[1]) x.checked = true; });

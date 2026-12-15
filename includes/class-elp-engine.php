@@ -433,6 +433,7 @@ class ELP_Engine {
 		}
 		$this->log( $this->name( $id ) . ' lance les dés : ' . $d1 . ' + ' . $d2 . ' = ' . ( $d1 + $d2 ) . ( $double6 ? ' (double 6 : il rejouera)' : '' ) . '.', 'des' );
 		$this->event( array( 'type' => 'des', 'j' => $id, 'des' => array( $d1, $d2 ) ) );
+		$this->s['lance'] = $this->s['dernier']; // 1.11.1 : gardé à part, la case jouée (carte Chance…) ne cache plus l'animation des dés
 		$this->move( $id, $d1 + $d2 );
 	}
 
@@ -2037,6 +2038,7 @@ class ELP_Engine {
 			'effets'  => $this->s['effets'],
 			'log'     => array_slice( $this->s['log'], 0, $me ? 8 : 14 ),
 			'dernier' => $this->s['dernier'],
+			'lance'   => $this->s['lance'] ?? null,
 			'corr'    => ! empty( $this->s['corr'] ) && (int) $this->s['corr']['fin'] > time() - 60 ? $this->s['corr'] : null,
 			'p'       => $this->public_pending( $me ),
 			'actif'   => (int) $this->s['actif'],

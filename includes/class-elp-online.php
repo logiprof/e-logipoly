@@ -143,10 +143,10 @@ class ELP_Online {
 			return new WP_Error( 'elp_plein', 'Il y a déjà ' . self::MAX_OPEN . ' parties en ligne ouvertes : rejoins-en une dans la salle d’attente, ou réessaie plus tard.', array( 'status' => 429 ) );
 		}
 		$duree  = in_array( (int) ( $args['duree'] ?? 0 ), self::DUREES, true ) ? (int) $args['duree'] : 40;
-		$bots   = max( 0, min( 5, (int) ( $args['ordis'] ?? 0 ) ) );
-		$places = max( 1 + $bots, min( 6, (int) ( $args['places'] ?? 4 ) ) );
+		$bots   = 0; // 1.12.0 : plus de joueurs ordinateur ni de partie contre l'ordinateur (un joueur absent reste remplacé par l'ordinateur)
+		$places = max( 1, min( 6, (int) ( $args['places'] ?? 4 ) ) );
 		if ( $places < 2 ) {
-			return new WP_Error( 'elp_places', 'Il faut au moins 2 joueurs : ajoute des ordinateurs ou des places.', array( 'status' => 400 ) );
+			return new WP_Error( 'elp_places', 'Il faut au moins 2 joueurs.', array( 'status' => 400 ) );
 		}
 		$niveau = in_array( $args['niveau'] ?? '', array( 'facile', 'moyen', 'expert' ), true ) ? $args['niveau'] : 'moyen';
 		$mods   = self::clean_modules( $args['modules'] ?? array() );

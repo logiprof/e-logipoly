@@ -46,7 +46,7 @@
   function forState(st, me, cases) {
     var p = st.p, pl = null, k = [];
     (st.joueurs || []).forEach(function (j) { if (j.id === me) pl = j; });
-    if (st.statut === 'attente') return st.online ? ['but', 'ordi', 'fin'] : ['but', 'depart', 'tour'];
+    if (st.statut === 'attente') return st.online ? ['but', 'fin', 'inactif'] : ['but', 'depart', 'tour'];
     if (p) {
       if (p.type === 'achat') return ['achat', 'enchere'];
       if (p.type === 'enchere') return ['enchere'];
@@ -88,7 +88,7 @@
     reponse: ['Répondre', 'En ligne, chaque question a des propositions : touche ta réponse, l’appli corrige tout de suite. Chrono écoulé sans réponse : faux.'],
     inactif: ['Joueur absent', 'Après 2 minutes sans action, le tour passe au joueur suivant. Après 3 minutes sans connexion, l’ordinateur prend ta place jusqu’à la fin.'],
     fin: ['La fin de la partie', 'La partie s’arrête toute seule à la fin du temps choisi (20, 40 ou 60 minutes). Le classement compte la fortune : argent plus titres au prix d’achat. Chacun peut télécharger le PDF des questions.'],
-    ordi: ['Les joueurs ordinateur', 'Ils jouent seuls, au niveau choisi : facile (environ 4 bonnes réponses sur 10), moyen (6 à 7) ou expert (8 à 9). Ils achètent, misent et répondent comme toi.']
+    ordi: ['Joueur remplacé', 'Si un joueur quitte la partie ou n’est plus connecté depuis 3 minutes, l’ordinateur joue à sa place jusqu’à la fin, pour que la partie continue.']
   };
   function setOnline(on) {
     Object.keys(ONLINE).forEach(function (k) {
