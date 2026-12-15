@@ -226,12 +226,17 @@ class ELP_Online {
 
 	/** Salle d'attente : parties en ligne qui attendent des joueurs, et parties en cours. */
 	/**
-	 * Modules jouables pour le choix en ligne : ceux de LogiQ qui ont des questions, avec l'année et l'orientation.
+	 * Modules jouables pour le choix en ligne : seulement ceux de LogiQ qui ont des questions à propositions
+	 * (les parties en ligne ne tirent que des QCM et des vrai/faux), avec l'année et l'orientation.
 	 */
 	public static function catalogue() {
+		static $out = null;
+		if ( null !== $out ) {
+			return $out;
+		}
 		$out = array();
 		foreach ( LP_Bank::modules() as $m ) {
-			if ( (int) $m['n'] < 1 ) {
+			if ( (int) ( $m['choix'] ?? $m['n'] ) < 1 ) {
 				continue;
 			}
 			$o = sanitize_title( (string) $m['orientation'] );

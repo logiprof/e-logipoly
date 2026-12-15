@@ -4,7 +4,7 @@ Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 8.1
 Requires Plugins: logipoly
-Stable tag: 1.12.1
+Stable tag: 1.12.2
 License: GPLv2 or later
 
 La version entièrement virtuelle de logiPOLY : plateau, dés, pions et argent sur le téléphone, et une vue beamer pour la classe.
@@ -23,6 +23,9 @@ e-logiPOLY s'appuie entièrement sur LogiPOLY (1.9.2 ou plus récent) : mêmes p
 * Fin de partie : classement par fortune (argent + titres au prix d'achat) et PDF des questions.
 
 == Changelog ==
+
+= 1.12.2 =
+* Partie en ligne : seuls les modules qui ont des questions à propositions (QCM, vrai/faux) sont proposés aux élèves.
 
 = 1.12.1 =
 * L'appli n'est plus gardée en cache par les extensions de cache (FlyingPress, WP Rocket…) et se recharge d'elle-même si elle est plus ancienne que l'extension.
