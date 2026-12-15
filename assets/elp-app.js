@@ -226,7 +226,16 @@
     });
   }
 
+  // Appli plus ancienne que l'extension (page gardée en cache) : on recharge une fois, adresse neuve.
+  function staleCheck(d) {
+    if (!d || !d.v || !C.v || d.v === C.v) return false;
+    var k = 'elp_reload_' + d.v;
+    try { if (sessionStorage.getItem(k)) return false; sessionStorage.setItem(k, '1'); } catch (e) { return false; }
+    var u = new URL(location.href); u.searchParams.set('v', d.v); location.replace(u.toString());
+    return true;
+  }
   function handle(d, force) {
+    if (staleCheck(d)) return;
     if (d.cases) cases = d.cases;
     if (d.fin) { stopPoll(); viewEnd(d); return; }
     offset = d.now - Date.now() / 1000;

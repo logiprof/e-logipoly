@@ -1256,8 +1256,9 @@ class ELP_Engine {
 			}
 			$c = ELP_Board::get( $a['case'] );
 			$this->log( $this->name( $id ) . ' veut acheter ' . $c['nom'] . ' : question (juste : ' . (int) floor( $prix / 2 ) . ' $, faux : ' . $prix . ' $).' );
+			$pend         = $this->s['p'];
 			$this->s['p'] = null;
-			$this->ask(
+			$ok           = $this->ask(
 				$id,
 				array(
 					'k'     => 'achat',
@@ -1267,7 +1268,12 @@ class ELP_Engine {
 					'nom'   => $c['nom'],
 				)
 			);
-			return true;
+			if ( false !== $ok ) {
+				return true;
+			}
+			// Aucune question disponible (modules de la partie vides dans LogiQ) : achat au prix plein, et on le dit.
+			$this->s['p'] = $pend;
+			$this->log( 'Aucune question disponible pour les modules de cette partie : ' . $this->name( $id ) . ' achète ' . $c['nom'] . ' au prix plein.' );
 		}
 		if ( $this->argent( $id ) < $prix ) {
 			return new WP_Error( 'elp_argent', 'Tu n’as pas assez d’argent : passe, et l’entreprise sera mise aux enchères.', array( 'status' => 400 ) );
@@ -2043,6 +2049,7 @@ class ELP_Engine {
 			'p'       => $this->public_pending( $me ),
 			'actif'   => (int) $this->s['actif'],
 			'now'     => time(),
+			'v'       => ELP_VERSION,
 			'offres'  => array_values( $this->s['offres'] ),
 			'online'  => ! empty( $this->s['online'] ),
 			'fin_at'  => (int) ( $this->s['fin_at'] ?? 0 ),

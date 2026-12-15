@@ -46,6 +46,9 @@ class ELP_Front {
 			return;
 		}
 		nocache_headers();
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true ); // extensions de cache (FlyingPress, WP Rocket…) : ne pas garder l'appli en cache
+		}
 		header( 'X-Robots-Tag: noindex, nofollow' );
 		$v   = ELP_VERSION;
 		$cfg = array(
@@ -54,6 +57,7 @@ class ELP_Front {
 			'logo_sombre' => LP_URL . 'assets/logo-sombre.svg',
 			'icone'  => LP_URL . 'assets/icone.svg',
 			'services' => LP_URL . 'assets/services/',
+			'v'        => ELP_VERSION,
 		);
 		if ( 'beamer' === $view ) {
 			$g = sanitize_key( wp_unslash( $_GET['g'] ?? '' ) ); // phpcs:ignore

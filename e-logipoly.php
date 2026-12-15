@@ -3,7 +3,7 @@
  * Plugin Name: e-logiPOLY
  * Plugin URI: https://github.com/logiprof/e-logipoly
  * Description: La version entièrement virtuelle de logiPOLY : le plateau, les dés, les pions et l'argent passent sur le téléphone des élèves, et l'enseignant projette les plateaux au beamer. S'appuie entièrement sur LogiPOLY (parties, cartes Question de LogiQ, cartes Chance, titres, PDF des questions).
- * Version: 1.12.0
+ * Version: 1.12.1
  * Author: Carlos Fontes Oliveira
  * Requires at least: 6.5
  * Requires PHP: 8.1
@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ELP_VERSION', '1.12.0' );
+define( 'ELP_VERSION', '1.12.1' );
 define( 'ELP_FILE', __FILE__ );
 define( 'ELP_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ELP_URL', plugin_dir_url( __FILE__ ) );
