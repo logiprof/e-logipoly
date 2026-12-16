@@ -444,3 +444,43 @@ html,body{overflow-x:hidden;max-width:100%}
 .tmine button.on{border-color:var(--ink,#1B1E22);box-shadow:0 0 0 3px var(--jaune,#FFE500)}
 .langs{display:flex;gap:8px;flex-wrap:wrap}
 .langs .btn[aria-pressed="true"]{background:var(--jaune,#FFE500);border-color:var(--ink,#1B1E22)}
+
+/* 1.14.0 (alpEDIA 0.10.0) · Mission « S'entraîner seul » */
+.solo-card{border-top:5px solid var(--jaune)}
+.seg{display:flex;gap:8px;flex-wrap:wrap}
+.seg label,.nivs label{display:flex;align-items:center;gap:8px;border:2px solid var(--ligne);border-radius:12px;padding:8px 12px;min-height:48px;background:#fff;cursor:pointer;flex:1 1 90px}
+.seg label:has(input:checked),.nivs label:has(input:checked){border-color:var(--anth);background:#FFF8CC}
+.nivs{display:flex;flex-direction:column;gap:8px}
+.nivs span{display:flex;flex-direction:column}
+.nivs small{color:var(--muted);font-size:12px}
+.mission{background:var(--anth);color:#fff;border-radius:14px;padding:10px 14px;margin:0 0 10px}
+.mission .mtop{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.mission .mtop b{font-family:var(--disp);font-size:14px}
+.mission .mtop span{display:flex;gap:5px}
+.mission .mtop i{width:16px;height:16px;border-radius:50%;border:2px solid rgba(255,255,255,.5)}
+.mission .mtop i.ok{background:var(--ok);border-color:var(--ok)}
+.mission .mtop i.cur{border-color:var(--jaune);box-shadow:0 0 0 2px rgba(255,229,0,.35)}
+.mission p{margin:6px 0 0;font-size:14px;color:#E9EBEE}
+.etapes{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;counter-reset:et}
+.etapes li{counter-increment:et;display:grid;grid-template-columns:30px 1fr auto;gap:2px 10px;align-items:center;padding:8px 10px;border-radius:12px;background:var(--creme)}
+.etapes li::before{content:counter(et);grid-row:span 2;width:28px;height:28px;border-radius:50%;background:#fff;border:2px solid var(--ligne);display:flex;align-items:center;justify-content:center;font-weight:800}
+.etapes li span{grid-column:2;font-size:13px;color:var(--muted)}
+.etapes li em{grid-row:1 / span 2;grid-column:3;font-style:normal;font-weight:800;color:var(--ok);font-size:20px}
+.etapes li.ok{background:var(--okbg)}
+.etapes li.ok::before{background:var(--ok);border-color:var(--ok);color:#fff}
+.etapes li.cur{box-shadow:inset 0 0 0 2px var(--anth)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.stats b{display:block;font-family:var(--disp);font-size:18px}
+.stats small{color:var(--muted);font-size:12px}
+.carnet{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.carnet li{display:flex;flex-direction:column;padding:6px 0;border-bottom:1px solid var(--ligne)}
+.carnet small{color:var(--muted)}
+.modbar{display:grid;grid-template-columns:1fr auto;gap:4px 8px;margin:0 0 10px;font-size:14px}
+.modbar i{grid-column:1 / span 2;height:8px;border-radius:4px;background:linear-gradient(90deg,var(--ok) var(--p),var(--kobg) var(--p))}
+.medal{width:84px;height:84px;margin:0 auto 8px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:44px;color:#fff;box-shadow:inset 0 -6px 0 rgba(0,0,0,.18)}
+.medal.or{background:#D4A017}
+.medal.argent{background:#9AA3AD}
+.medal.bronze{background:#B0723A}
+details.faute{border-bottom:1px solid var(--ligne);padding:6px 0}
+details.faute summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}
+.seg input,.nivs input{width:auto;min-height:0;flex:none;margin:0;accent-color:var(--anth)}

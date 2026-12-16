@@ -48,6 +48,7 @@
     var p = st.p, pl = null, k = [];
     (st.joueurs || []).forEach(function (j) { if (j.id === me) pl = j; });
     if (st.statut === 'attente') return st.online ? ['but', 'fin', 'inactif'] : ['but', 'depart', 'tour'];
+    if (st.solo && !p && st.phase === 'lancer') return ['mission', 'carnet'];
     if (p) {
       if (p.type === 'achat') return ['achat', 'enchere'];
       if (p.type === 'enchere') return ['enchere'];
@@ -93,6 +94,23 @@
     fin: ['La fin de la partie', 'La partie s’arrête toute seule à la fin du temps choisi (20, 40 ou 60 minutes). Le classement compte la fortune : argent plus titres au prix d’achat. Chacun peut télécharger le PDF des questions.'],
     ordi: ['Joueur qui part', 'Si un joueur quitte la partie ou n’est plus connecté depuis 3 minutes, il sort de la partie : ses titres reviennent à la banque. S’il ne reste qu’un joueur, la partie se termine.']
   };
+  /** 1.14.0 (alpEDIA 0.10.0) · Mission « S'entraîner seul » : les règles qui changent quand on joue seul. */
+  var SBASE = {}, SOLO = {
+    mission: ['La mission', 'Tu joues seul : 4 étapes à réussir dans l’ordre (Réception, Stockage, Préparation, Expédition) avant le dernier lancer. Ton tour passe tout seul après chaque case.'],
+    carnet: ['Le carnet d’erreurs', 'Une question ratée revient 3 à 5 lancers plus tard, avant de lancer les dés. Juste : +50 $ et elle quitte le carnet. Le carnet reste sur ton téléphone pour la prochaine mission.'],
+    achat: ['Acheter', 'Une entreprise ou un service libre : réponds à une question pour l’acheter. Juste : moitié prix ; faux : prix plein. Sans achat, le titre reste libre (pas d’enchères).'],
+    battle: ['Le défi chrono', 'Sur une case Battle, tu paies la mise, puis 3 questions en 45 secondes : 3 justes, tu gagnes le double de la mise ; 2 justes, la mise t’est rendue.'],
+    dette: ['La dette', 'Tu peux continuer à jouer avec une dette, sans faillite. Hypothèque des entreprises pour te renflouer : pas de médaille d’or avec une dette à la fin.'],
+    loyer: ['Tes titres', 'Sur une entreprise ou un service à toi, la banque te verse les frais, comme un client qui passe. Les cartes qui parlent des autres joueurs passent par la banque.']
+  };
+  function setSolo(on) {
+    Object.keys(SOLO).forEach(function (k) {
+      if (!(k in SBASE)) SBASE[k] = R[k] || null;
+      if (on) R[k] = SOLO[k];
+      else if (SBASE[k]) R[k] = SBASE[k];
+      else delete R[k];
+    });
+  }
   function setOnline(on) {
     Object.keys(ONLINE).forEach(function (k) {
       if (!(k in BASE)) BASE[k] = R[k] || null;
@@ -102,5 +120,5 @@
     });
   }
 
-  window.ELPRules = { R: R, INTRO: INTRO, forState: forState, forCase: forCase, setOnline: setOnline };
+  window.ELPRules = { R: R, INTRO: INTRO, forState: forState, forCase: forCase, setOnline: setOnline, setSolo: setSolo };
 })();

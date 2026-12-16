@@ -16,7 +16,7 @@ class ELP_Rest {
 	}
 
 	public static function routes() {
-		foreach ( array( 'join', 'register', 'reclaim', 'state', 'act', 'salle', 'creer', 'quitter', 'annuler', 'journal' ) as $r ) {
+		foreach ( array( 'join', 'register', 'reclaim', 'state', 'act', 'salle', 'creer', 'quitter', 'annuler', 'journal', 'solo' ) as $r ) {
 			register_rest_route(
 				self::NS,
 				'/' . $r,
@@ -112,6 +112,7 @@ class ELP_Rest {
 			'plateau' => (int) $p['table_no'],
 			'qcm'     => (int) $p['qcm'],
 			'online'  => ELP_Online::is_online( $p ),
+			'solo'    => ELP_Solo::is_solo( $p ),
 		);
 	}
 
@@ -209,6 +210,26 @@ class ELP_Rest {
 		return self::out( $out );
 	}
 
+	/** 1.14.0 (alpEDIA 0.10.0) · Mission « S'entraîner seul » : crée la partie et la commence. */
+	public static function r_solo( WP_REST_Request $req ) {
+		$ok = self::rate( 'solo' . ( $_SERVER['REMOTE_ADDR'] ?? '' ), 10 ); // phpcs:ignore
+		if ( is_wp_error( $ok ) ) {
+			return $ok;
+		}
+		$r = ELP_Solo::create(
+			array(
+				'pseudo'  => $req->get_param( 'pseudo' ),
+				'couleur' => $req->get_param( 'couleur' ),
+				'modules' => (array) $req->get_param( 'modules' ),
+				'lancers' => $req->get_param( 'lancers' ),
+				'niveau'  => $req->get_param( 'niveau' ),
+				'carnet'  => (array) $req->get_param( 'carnet' ),
+				'lang'    => (string) $req->get_param( 'lang' ),
+			)
+		);
+		return is_wp_error( $r ) ? $r : self::out( $r );
+	}
+
 	public static function r_creer( WP_REST_Request $req ) {
 		$ok = self::rate( 'creer' . ( $_SERVER['REMOTE_ADDR'] ?? '' ), 6 ); // phpcs:ignore
 		if ( is_wp_error( $ok ) ) {
@@ -293,15 +314,19 @@ class ELP_Rest {
 
 	/** Fin de partie : classement et PDF des questions de LogiPOLY. */
 	private static function end_view( $p, $me = 0 ) {
-		$s = ELP_DB::load( $p['id'] );
-		$e = new ELP_Engine( $p, $s );
-		return array(
+		$s   = ELP_DB::load( $p['id'] );
+		$e   = new ELP_Engine( $p, $s );
+		$out = array(
 			'fin'        => true,
 			'partie'     => self::partie_public( $p ),
 			'classement' => $e->ranking(),
 			'pdf'        => LP_Pdf::file_url( $p ),
 			'moi'        => (int) $me,
 		);
+		if ( $e->solo() && $me ) {
+			$out['solo'] = ELP_Solo::bilan( $e, (int) $me ); // 1.14.0 : bilan de la mission
+		}
+		return $out;
 	}
 
 	public static function r_state( WP_REST_Request $req ) {

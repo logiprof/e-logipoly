@@ -321,9 +321,14 @@ class ELP_Engine {
 		return 'droite' === $cote ? $a[ ( $k + $n - 1 ) % $n ] : $a[ ( $k + 1 ) % $n ];
 	}
 
+	/** Mission « S'entraîner seul » (1.14.0). */
+	public function solo() {
+		return ! empty( $this->s['solo'] );
+	}
+
 	public function start() {
 		$a = $this->actifs();
-		if ( count( $a ) < 2 ) {
+		if ( count( $a ) < ( $this->solo() ? 1 : 2 ) ) {
 			return new WP_Error( 'elp_joueurs', 'Il faut au moins 2 joueurs pour commencer.', array( 'status' => 400 ) );
 		}
 		$this->s['statut'] = 'jeu';
@@ -335,12 +340,22 @@ class ELP_Engine {
 		}
 		$this->s['phase']  = 'lancer';
 		$this->s['actif']  = time();
+		if ( $this->solo() ) {
+			$this->log( 'Mission révision : ' . $this->name( $a[0] ) . ' commence avec ' . $this->argent( $a[0] ) . ' $.' );
+			$this->event( array( 'type' => 'debut' ) );
+			$this->solo_rattrapage();
+			return true;
+		}
 		$this->log( 'La partie commence ! Chaque joueur reçoit ' . ELP_Board::DEPART . ' $. ' . $this->name( $a[0] ) . ' commence.' );
 		$this->event( array( 'type' => 'debut' ) );
 		return true;
 	}
 
 	public function next_turn() {
+		if ( $this->solo() ) {
+			$this->solo_next_turn();
+			return;
+		}
 		$a = $this->actifs();
 		if ( count( $a ) < 2 ) {
 			$this->finish_last();
@@ -426,6 +441,10 @@ class ELP_Engine {
 
 	/** Fin de partie (classe ou en ligne) : classement, plateau fermé dans LogiPOLY (écran de fin et PDF). */
 	public function finish_round( $msg = '' ) {
+		if ( $this->solo() ) {
+			$this->finish_solo( 'temps' );
+			return;
+		}
 		if ( ! empty( $this->s['online'] ) ) {
 			$this->finish_online( $msg ? $msg : 'Le tour de table est terminé : fin de la partie.' );
 			return;
@@ -442,6 +461,10 @@ class ELP_Engine {
 
 	/** Un seul joueur reste : il gagne. */
 	public function finish_last() {
+		if ( $this->solo() ) {
+			$this->finish_solo( 'temps' );
+			return;
+		}
 		$a = $this->actifs();
 		if ( ! empty( $this->s['online'] ) ) {
 			$this->finish_online( $a ? $this->name( $a[0] ) . ' est le dernier joueur en jeu.' : 'Plus aucun joueur en jeu.' );
@@ -560,11 +583,23 @@ class ELP_Engine {
 
 	/** Plus rien en attente : le joueur peut finir son tour (ou relancer après un double 6). */
 	public function after_action() {
+		if ( $this->solo() && 'jeu' === $this->s['statut'] ) {
+			if ( $this->solo_turned ) {
+				return; // Le tour est déjà passé pendant cette action (after_action appelé deux fois).
+			}
+			$this->solo_check();
+		}
 		if ( $this->s['p'] || 'jeu' !== $this->s['statut'] ) {
 			return;
 		}
 		$this->s['phase'] = $this->s['rejouer'] ? 'lancer' : 'fin';
 		$this->s['rejouer'] = false;
+		// Solo : personne n'attend son tour, le tour passe tout de suite (les titres se gèrent avant de lancer les dés).
+		if ( $this->solo() && 'fin' === $this->s['phase'] ) {
+			$this->s['fin_auto'] = 0;
+			$this->next_turn();
+			return;
+		}
 		// Fin de tour automatique : 10 s après la dernière action (question répondue, achat, case jouée).
 		$this->s['fin_auto'] = 'fin' === $this->s['phase'] ? time() + self::FIN_AUTO_S : 0;
 	}
@@ -587,6 +622,10 @@ class ELP_Engine {
 			return;
 		}
 		if ( $o['owner'] === (int) $id ) {
+			// Solo : sur ses propres titres, l'élève encaisse les frais (comme un client qui passe).
+			if ( $this->solo() && ! $o['hypo'] ) {
+				$this->pay( 0, $id, $this->frais( $c['titre'], $id ), 'frais ' . $c['nom'] . ' encaissés' );
+			}
 			return;
 		}
 		if ( $o['hypo'] ) {
@@ -642,7 +681,16 @@ class ELP_Engine {
 		$tries    = $qcm_only ? 12 : ( ! empty( $opts['duel'] ) ? 3 : 1 );
 		$r   = null;
 		for ( $k = 0; $k < $tries; $k++ ) {
-			$r = LP_Draw::question( $this->p, $j, 'quarantaine' === ( $ctx['k'] ?? '' ) ? 'quarantaine' : 'normal', $choix ? array( 'choix' => true ) : array() );
+			$r = null;
+			if ( ! empty( $opts['qid'] ) ) {
+				// Solo : question du carnet d'erreurs (rattrapage). Introuvable : une autre question.
+				$r = $this->draw_qid( $j, (int) $opts['qid'] );
+				if ( ! $r ) {
+					$ctx['perdue'] = (int) $opts['qid'];
+				}
+				unset( $opts['qid'] );
+			}
+			$r = $r ? $r : LP_Draw::question( $this->p, $j, 'quarantaine' === ( $ctx['k'] ?? '' ) ? 'quarantaine' : 'normal', $choix ? array( 'choix' => true ) : array() );
 			if ( is_wp_error( $r ) ) {
 				$this->log( $r->get_error_message() );
 				$this->s['p'] = null;
@@ -661,6 +709,9 @@ class ELP_Engine {
 			$qui               = (int) $ctx['a'];
 		}
 		$chrono = (int) $r['chrono'];
+		if ( $this->solo() ) {
+			$chrono = (int) ELP_Solo::niveau( $this->s['solo']['niveau'] ?? '' )['chrono'];
+		}
 		if ( $this->take_effet( 'flux_tendu', $qui ) ) {
 			$chrono          = 30;
 			$ctx['flux_tendu'] = true;
@@ -688,8 +739,40 @@ class ELP_Engine {
 			'reps'   => array(),
 			'aide'   => (int) ( $opts['aide'] ?? 0 ),
 		);
+		if ( 'defi' === ( $ctx['k'] ?? '' ) ) {
+			// Défi chrono : toutes les questions partagent les 45 secondes.
+			$this->s['p']['fin']    = max( time() + 3, (int) $ctx['dl'] );
+			$this->s['p']['chrono'] = max( 1, (int) $ctx['dl'] - time() );
+		}
 		$this->event( array( 'type' => 'question', 'j' => (int) $qui, 'tid' => (int) $r['tirage'] ) );
 		return true;
+	}
+
+	/** Solo : tire une question précise (carnet d'erreurs) ; null si elle n'est plus jouable dans LogiQ. */
+	private function draw_qid( $j, $qid ) {
+		global $wpdb;
+		if ( ! $j || ! $qid || ! LP_Bank::available() || ! in_array( $qid, LP_Bank::pool( array() ), true ) ) {
+			return null;
+		}
+		$row = LP_Bank::row( $qid );
+		$s   = lp_settings();
+		$wpdb->insert(
+			LP_DB::t( 'tirages' ),
+			array(
+				'partie_id' => (int) $this->p['id'],
+				'joueur_id' => (int) $j['id'],
+				'type'      => 'question',
+				'item_id'   => $qid,
+				'contexte'  => 'normal',
+				'chrono'    => LP_Bank::is_long( $row ) ? (int) $s['chrono_long'] : (int) $s['chrono'],
+				'meta'      => wp_json_encode( array( 'rattrapage' => true ) ),
+				'drawn_at'  => gmdate( 'Y-m-d H:i:s' ),
+				'verdict'   => '',
+			)
+		);
+		$tid = (int) $wpdb->insert_id;
+		LP_Bank::record( $qid );
+		return LP_Draw::result( LP_Draw::tirage( $this->p, $tid ), false );
 	}
 
 	private function qcm( $q ) {
@@ -831,6 +914,9 @@ class ELP_Engine {
 		$this->correction( $q, (bool) $juste, $qui, $letters, $votes );
 		$this->s['p'] = null;
 		$ctx          = $q['ctx'];
+		if ( $this->solo() ) {
+			$this->solo_note( $q, (bool) $juste );
+		}
 		if ( ! empty( $ctx['flux_tendu'] ) && $juste ) {
 			$this->pay( 0, $qui, 100, 'Flux tendu réussi' );
 		}
@@ -983,6 +1069,24 @@ class ELP_Engine {
 					$this->ask( $next, $ctx );
 				}
 				break;
+			case 'rattrapage':
+				if ( $juste ) {
+					$this->pay( 0, $qui, ELP_Solo::RATTRAPAGE_BONUS, 'question de rattrapage réussie' );
+				}
+				// Le joueur lance ensuite les dés (after_action remettrait la phase à « fin »).
+				$this->s['rejouer'] = true;
+				break;
+			case 'defi':
+				$this->solo_defi_next( $ctx, $juste );
+				break;
+			case 'solo_carte':
+				$m = (int) $ctx['m'];
+				if ( $juste && $m > 0 ) {
+					$this->pay( 0, $qui, $m, $ctx['carte'] );
+				} elseif ( ! $juste && ! empty( $ctx['perte'] ) ) {
+					$this->pay( $qui, 0, (int) $ctx['perte'], $ctx['carte'] );
+				}
+				break;
 			case 'duel':
 				$a = (int) $ctx['a'];
 				$b = (int) $ctx['b'];
@@ -1018,6 +1122,9 @@ class ELP_Engine {
 
 	private function apply_card( $id, $e, $c ) {
 		$titre = $c['titre'];
+		if ( $this->solo() && $this->solo_card( $id, $e, $titre ) ) {
+			return;
+		}
 		switch ( $e['k'] ) {
 			case 'aller':
 				$this->go_to( $id, $e['case'], ! empty( $e['salaire'] ), false );
@@ -1259,6 +1366,10 @@ class ELP_Engine {
 	/* ============================================================ Battle */
 
 	private function start_battle( $id, $c ) {
+		if ( $this->solo() ) {
+			$this->solo_defi( $id, (int) $c['mise'] );
+			return;
+		}
 		$opts = array();
 		if ( 2 === (int) $c['i'] ) {
 			$v = $this->voisin( $id, 'droite' );
@@ -1594,7 +1705,7 @@ class ELP_Engine {
 				if ( $this->corr_left() ) {
 					return new WP_Error( 'elp_corr', 'Lecture de la correction : encore ' . $this->corr_left() . ' s.', array( 'status' => 409 ) );
 				}
-				if ( $this->argent( $id ) < 0 ) {
+				if ( $this->argent( $id ) < 0 && ! $this->solo() ) {
 					return new WP_Error( 'elp_argent', 'Tu dois d’abord rembourser ta dette : hypothèque ou vends des titres, ou déclare faillite.', array( 'status' => 409 ) );
 				}
 				if ( ! empty( $this->s['j'][ (string) $id ]['qin'] ) && empty( $this->s['qok'] ) ) {
@@ -1675,12 +1786,21 @@ class ELP_Engine {
 				if ( ! $mine || 'fin' !== $this->s['phase'] || $p ) {
 					return new WP_Error( 'elp_tour', 'Termine d’abord ce qui est en cours.', array( 'status' => 409 ) );
 				}
-				if ( $this->argent( $id ) < 0 ) {
+				if ( $this->argent( $id ) < 0 && ! $this->solo() ) {
 					return new WP_Error( 'elp_argent', 'Tu as une dette de ' . -$this->argent( $id ) . ' $ : hypothèque ou vends des titres, ou déclare faillite.', array( 'status' => 409 ) );
 				}
 				$this->next_turn();
 				return true;
+			case 'arreter':
+				if ( ! $this->solo() ) {
+					return new WP_Error( 'elp_op', 'Action inconnue.', array( 'status' => 400 ) );
+				}
+				$this->finish_solo( 'abandon' );
+				return true;
 			case 'faillite':
+				if ( $this->solo() ) {
+					return new WP_Error( 'elp_faillite', 'Pas de faillite en mission : tu peux continuer avec ta dette.', array( 'status' => 400 ) );
+				}
 				if ( $this->argent( $id ) >= 0 ) {
 					return new WP_Error( 'elp_faillite', 'Tu n’as pas de dette.', array( 'status' => 400 ) );
 				}
@@ -1798,6 +1918,9 @@ class ELP_Engine {
 					$this->close_auction();
 					return true;
 				case 'achat':
+					if ( $this->solo() ) {
+						return false; // Seul : l'élève prend le temps de décider.
+					}
 					$this->pass( (int) $p['j'] );
 					return true;
 				case 'choix':
@@ -1838,7 +1961,7 @@ class ELP_Engine {
 			$this->s['fin_auto'] = 0;
 		}
 		// Joueur inactif : son tour passe.
-		if ( ! $p && $now - (int) $this->s['actif'] >= self::INACTIF_S && ! $this->is_bot( $this->current() ) ) {
+		if ( ! $p && ! $this->solo() && $now - (int) $this->s['actif'] >= self::INACTIF_S && ! $this->is_bot( $this->current() ) ) {
 			$this->log( $this->name( $this->current() ) . ' ne joue plus depuis 2 minutes : son tour passe.' );
 			$this->next_turn();
 			return true;
@@ -2063,6 +2186,247 @@ class ELP_Engine {
 		LP_Pdf::file_url( LP_DB::partie( (int) $this->p['id'] ) );
 	}
 
+	/* ======================================================== Mode solo (1.14.0, alpEDIA 0.10.0) */
+
+	/** Le tour solo est déjà passé pendant cette requête. */
+	private $solo_turned = false;
+
+	/** Lancers joués par l'élève (tours terminés). */
+	public function solo_lancers() {
+		return (int) ( $this->s['j'][ (string) $this->current() ]['tours'] ?? 0 );
+	}
+
+	/** Fin du tour en solo : lancer compté, fin de mission après le dernier lancer, question de rattrapage due. */
+	private function solo_next_turn() {
+		$this->solo_turned = true;
+		$cur = $this->current();
+		$pl  = &$this->pl( $cur );
+		$pl['tours'] = (int) ( $pl['tours'] ?? 0 ) + 1;
+		$max = (int) ( $this->s['solo']['max'] ?? 25 );
+		if ( $pl['tours'] < $max && (int) ( $pl['skip'] ?? 0 ) > 0 ) {
+			--$pl['skip'];
+			++$pl['tours'];
+			$this->log( $this->name( $cur ) . ' passe son tour (Stockage temporaire) : un lancer de moins.' );
+		}
+		unset( $pl );
+		if ( $this->solo_lancers() >= $max ) {
+			$this->finish_solo( 'lancers' );
+			return;
+		}
+		$this->s['phase']    = 'lancer';
+		$this->s['rejouer']  = false;
+		$this->s['relance']  = 0;
+		$this->s['p']        = null;
+		$this->s['actif']    = time();
+		$this->s['des']      = array( 0, 0 );
+		$this->s['qok']      = false;
+		$this->s['fin_auto'] = 0;
+		if ( $this->take_effet( 'black_friday', $cur ) ) {
+			$this->log( 'Fin du Black Friday de ' . $this->name( $cur ) . '.' );
+		}
+		$this->event( array( 'type' => 'tour', 'j' => $cur ) );
+		$this->solo_rattrapage();
+	}
+
+	/** Début d'un tour : une question du carnet d'erreurs arrive à échéance (rattrapage, avant de lancer les dés). */
+	private function solo_rattrapage() {
+		if ( 'jeu' !== $this->s['statut'] || $this->s['p'] ) {
+			return;
+		}
+		$n    = $this->solo_lancers();
+		$best = null;
+		foreach ( (array) $this->s['solo']['carnet'] as $c ) {
+			if ( (int) $c['due'] <= $n && ( null === $best || (int) $c['due'] < (int) $best['due'] ) ) {
+				$best = $c;
+			}
+		}
+		if ( ! $best ) {
+			return;
+		}
+		$this->log( 'Question de rattrapage pour ' . $this->name( $this->current() ) . ' (carnet d’erreurs).' );
+		$ok = $this->ask( $this->current(), array( 'k' => 'rattrapage', 'qid' => (int) $best['id'] ), array( 'qid' => (int) $best['id'] ) );
+		if ( false === $ok || ! $this->s['p'] ) {
+			// Question introuvable : retirée du carnet.
+			$this->s['solo']['carnet'] = array_values(
+				array_filter(
+					(array) $this->s['solo']['carnet'],
+					function ( $c ) use ( $best ) {
+						return (int) $c['id'] !== (int) $best['id'];
+					}
+				)
+			);
+			$this->s['phase'] = 'lancer';
+		}
+	}
+
+	/** Verdict en solo : taux de réussite, série, statistiques par module, carnet d'erreurs. */
+	private function solo_note( $q, $juste ) {
+		$so  = &$this->s['solo'];
+		$qid = (int) ( $q['q']['id'] ?? 0 );
+		if ( ! empty( $q['ctx']['perdue'] ) ) {
+			$perdue       = (int) $q['ctx']['perdue'];
+			$so['carnet'] = array_values(
+				array_filter(
+					(array) $so['carnet'],
+					function ( $c ) use ( $perdue ) {
+						return (int) $c['id'] !== $perdue;
+					}
+				)
+			);
+		}
+		$mod     = (string) ( $q['q']['module'] ?? '' );
+		$so['n'] = (int) $so['n'] + 1;
+		if ( $juste ) {
+			$so['ok']    = (int) $so['ok'] + 1;
+			$so['serie'] = (int) $so['serie'] + 1;
+			$so['best']  = max( (int) $so['best'], (int) $so['serie'] );
+		} else {
+			$so['serie'] = 0;
+		}
+		if ( '' !== $mod ) {
+			$m                 = (array) ( $so['mod'][ $mod ] ?? array( 0, 0 ) );
+			$so['mod'][ $mod ] = array( (int) $m[0] + ( $juste ? 1 : 0 ), (int) $m[1] + 1 );
+		}
+		if ( ! $qid ) {
+			return;
+		}
+		$k = null;
+		foreach ( (array) $so['carnet'] as $i => $c ) {
+			if ( (int) $c['id'] === $qid ) {
+				$k = $i;
+			}
+		}
+		$n = $this->solo_lancers();
+		if ( $juste ) {
+			if ( null !== $k ) {
+				array_splice( $so['carnet'], $k, 1 );
+				if ( 'rattrapage' === ( $q['ctx']['k'] ?? '' ) ) {
+					$so['rattr'] = (int) ( $so['rattr'] ?? 0 ) + 1;
+				}
+			}
+			return;
+		}
+		$due = $n + random_int( 3, 5 );
+		$t   = mb_strimwidth( trim( wp_strip_all_tags( (string) ( $q['q']['texte'] ?? '' ) ) ), 0, 160, '…' );
+		if ( null !== $k ) {
+			$so['carnet'][ $k ]['due'] = $due;
+			$so['carnet'][ $k ]['t']   = $t;
+			$so['carnet'][ $k ]['m']   = $mod;
+		} else {
+			$so['carnet'][] = array(
+				'id'  => $qid,
+				'due' => $due,
+				't'   => $t,
+				'm'   => $mod,
+			);
+			if ( count( $so['carnet'] ) > ELP_Solo::CARNET_MAX ) {
+				array_shift( $so['carnet'] );
+			}
+		}
+	}
+
+	/** Étapes de la mission : on vérifie l'étape en cours (et les suivantes, si elles sont déjà atteintes). */
+	private function solo_check() {
+		$id = $this->current();
+		$k  = (int) $this->s['solo']['etape'];
+		while ( $k < 4 && ELP_Solo::reached( $this, $k, $id ) ) {
+			$this->s['solo']['faites'][ $k ] = $this->solo_lancers() + 1;
+			$this->log( 'Étape ' . ( $k + 1 ) . ' réussie : ' . ELP_Solo::ETAPES[ $k ] . ' !', 'juste' );
+			$this->event( array( 'type' => 'etape', 'j' => $id, 'e' => $k ) );
+			++$k;
+			$this->s['solo']['etape'] = $k;
+		}
+		if ( $k >= 4 && ! $this->s['p'] ) {
+			$this->finish_solo( 'mission' );
+		}
+	}
+
+	/** Fin de la mission : dernier lancer joué, mission accomplie ou arrêtée. */
+	public function finish_solo( $why ) {
+		global $wpdb;
+		if ( 'fin' === $this->s['statut'] ) {
+			return;
+		}
+		$this->s['statut']      = 'fin';
+		$this->s['p']           = null;
+		$this->s['solo']['fin'] = $why;
+		$this->log( 'mission' === $why ? 'Mission accomplie : les 4 étapes sont réussies !' : ( 'abandon' === $why ? 'Mission arrêtée.' : 'Dernier lancer joué : fin de la mission.' ) );
+		$this->event( array( 'type' => 'fin' ) );
+		$wpdb->update( LP_DB::t( 'parties' ), array( 'statut' => 'terminee', 'expires' => gmdate( 'Y-m-d H:i:s' ) ), array( 'id' => (int) $this->p['id'] ) );
+	}
+
+	/** Battle en solo : défi chrono, 3 questions en 45 secondes. La mise est payée au départ. */
+	private function solo_defi( $id, $mise ) {
+		$this->pay( $id, 0, $mise, 'Défi chrono : mise' );
+		$this->log( 'Défi chrono : 3 questions en ' . ELP_Solo::DEFI_S . ' secondes. 3 justes : ' . ( 2 * $mise ) . ' $ ; 2 justes : mise rendue.' );
+		$this->ask(
+			$id,
+			array(
+				'k'    => 'defi',
+				'n'    => 0,
+				'ok'   => 0,
+				'mise' => $mise,
+				'dl'   => time() + ELP_Solo::DEFI_S + $this->anim_s( $id ) + 3,
+			)
+		);
+	}
+
+	private function solo_defi_next( $ctx, $juste ) {
+		$cur       = $this->current();
+		$ctx['ok'] = (int) $ctx['ok'] + ( $juste ? 1 : 0 );
+		$ctx['n']  = (int) $ctx['n'] + 1;
+		unset( $ctx['seconde'] );
+		if ( $ctx['n'] < ELP_Solo::DEFI_N && time() < (int) $ctx['dl'] - 1 ) {
+			$this->ask( $cur, $ctx );
+			return;
+		}
+		$mise = (int) $ctx['mise'];
+		$gain = $ctx['ok'] >= 3 ? 2 * $mise : ( 2 === (int) $ctx['ok'] ? $mise : 0 );
+		$this->log( 'Défi chrono : ' . (int) $ctx['ok'] . ' bonne(s) réponse(s) sur 3.', $gain ? 'juste' : 'faux' );
+		if ( $gain ) {
+			$this->pay( 0, $cur, $gain, 'Défi chrono : ' . (int) $ctx['ok'] . ' sur 3' );
+		}
+		$this->event( array( 'type' => 'defi', 'j' => $cur, 'ok' => (int) $ctx['ok'], 'gain' => $gain, 'mise' => $mise ) );
+	}
+
+	/** Cartes Chance qui concernent d'autres joueurs : en solo, elles passent par la banque. */
+	private function solo_card( $id, $e, $titre ) {
+		switch ( $e['k'] ) {
+			case 'chacun':
+				$e['m'] > 0 ? $this->pay( 0, $id, (int) $e['m'], $titre ) : $this->pay( $id, 0, -(int) $e['m'], $titre );
+				return true;
+			case 'ristourne':
+				$this->pay( 0, $id, (int) ( $e['m'] ?? 100 ), $titre );
+				return true;
+			case 'partenaire':
+				$this->pay( 0, $id, 100, $titre );
+				return true;
+			case 'peu_fiable':
+				$this->pay( 0, $id, 50, $titre );
+				return true;
+			case 'pari':
+				$this->ask( $id, array( 'k' => 'solo_carte', 'm' => (int) ( $e['m'] ?? 100 ), 'perte' => 0, 'carte' => $titre ) );
+				return true;
+			case 'audit':
+				$this->ask( $id, array( 'k' => 'solo_carte', 'm' => 100, 'perte' => 50, 'carte' => $titre ) );
+				return true;
+			case 'duel_riche':
+				$this->ask( $id, array( 'k' => 'solo_carte', 'm' => 100, 'perte' => 100, 'carte' => $titre ) );
+				return true;
+			case 'greve':
+			case 'chariot':
+			case 'robin':
+			case 'penalite':
+			case 'echange':
+			case 'opa':
+			case 'fusion':
+				$this->log( 'La carte « ' . $titre . ' » n’a pas d’effet quand tu joues seul.' );
+				return true;
+		}
+		return false;
+	}
+
+
 	/* ========================================================= Langues */
 
 	/**
@@ -2161,6 +2525,9 @@ class ELP_Engine {
 			'manche'  => $this->manche(),
 			'fin_tour' => 'jeu' === $this->s['statut'] && $this->end_wanted(),
 		);
+		if ( $this->solo() ) {
+			$out['solo'] = ELP_Solo::view( $this, $me ? $me : $this->current() );
+		}
 		if ( $full ) {
 			$out['cases'] = ELP_Board::cases();
 		}

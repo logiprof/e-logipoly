@@ -4,7 +4,7 @@ Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 8.1
 Requires Plugins: logipoly
-Stable tag: 1.13.0
+Stable tag: 1.14.0
 License: GPLv2 or later
 
 La version entièrement virtuelle de logiPOLY : plateau, dés, pions et argent sur le téléphone, et une vue beamer pour la classe.
@@ -23,6 +23,13 @@ e-logiPOLY s'appuie entièrement sur LogiPOLY (1.9.2 ou plus récent) : mêmes p
 * Fin de partie : classement par fortune (argent + titres au prix d'achat) et PDF des questions.
 
 == Changelog ==
+
+= 1.14.0 =
+* Nouveau mode « S'entraîner seul » (Mission révision, repris d'alpEDIA 0.10.0), sur l'accueil de l'appli : modules au choix, 15, 25 ou 35 lancers, 3 niveaux (débutant, confirmé, expert : argent de départ et temps par question). Questions à propositions seulement.
+* Quatre étapes dans l'ordre (Réception, Stockage, Préparation, Expédition) : acheter des entreprises, atteindre une fortune, répondre juste plusieurs fois d'affilée, compléter un groupe ou atteindre une grande fortune. Bandeau de mission sur le plateau, onglet « Mission » à la place de « Joueurs ».
+* Carnet d'erreurs : une question ratée revient 3 à 5 lancers plus tard ; juste, +50 $. Le carnet reste sur le téléphone (« Rejouer avec mes erreurs », bouton pour le vider).
+* En solo : le tour passe tout seul ; Battle = défi chrono (3 questions en 45 s) ; pas d'enchères ; sur ses propres titres, la banque verse les frais ; dette permise, sans faillite ; les cartes qui parlent des autres joueurs passent par la banque.
+* Bilan : médaille, étapes, résultats par module du plus faible au plus fort, questions ratées avec la réponse, PDF des questions, meilleur résultat par niveau gardé sur le téléphone. Une mission peut être reprise pendant 7 jours ; elle n'apparaît ni dans les parties des enseignants ni dans la salle en ligne.
 
 = 1.13.0 =
 Nouveautés reprises d'alpEDIA (0.9.1 à 0.11.7) :

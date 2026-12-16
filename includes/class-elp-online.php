@@ -110,7 +110,7 @@ class ELP_Online {
 		return $rows;
 	}
 
-	private static function code() {
+	public static function code() {
 		global $wpdb;
 		$letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 		for ( $k = 0; $k < 60; $k++ ) {
