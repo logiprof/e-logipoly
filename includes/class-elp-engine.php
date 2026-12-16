@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 class ELP_Engine {
 
 	const ENCHERE_S  = 30;   // Durée des enchères.
-	const PROPRIO_S  = 5;    // Fenêtre « le propriétaire répond à sa place ».
+	const PROPRIO_S  = 10;   // Fenêtre « le propriétaire répond à sa place » (1.13.0 : 10 s, après le déplacement du pion, comme alpEDIA 0.11.2).
 	const VOTE_S     = 30;   // Vote des autres joueurs (réponse libre).
 	const CHOIX_S    = 60;   // Choix d'un joueur, d'une case ou d'un titre.
 	const INACTIF_S  = 120;  // Tour passé après 2 minutes sans action.
@@ -122,8 +122,23 @@ class ELP_Engine {
 		LP_DB::log( $this->p['id'], 0, $txt );
 	}
 
+	/** [ joueur, case ] où une carte Chance vient d'être tirée pendant cette requête (1.13.0). */
+	private $carte_de = null;
+	/** N° de l'évènement « chance » créé pendant cette requête (0 : aucun). */
+	private $req_keep = 0;
+
 	/** Évènement affiché sur les téléphones et au beamer (carte, dés, verdict…). */
 	public function event( $data ) {
+		// 1.13.0 (alpEDIA 0.11.1) · Un évènement qui suit une carte Chance dans la même action (question, achat…) la garde
+		// dans « avant » : sinon la carte n'était jamais montrée.
+		$prev = $this->s['dernier'] ?? null;
+		if ( $this->req_keep && is_array( $prev ) && 'chance' !== ( $data['type'] ?? '' ) && empty( $data['avant'] ) ) {
+			$v = 'chance' === ( $prev['type'] ?? '' ) ? $prev : ( $prev['avant'] ?? null );
+			if ( is_array( $v ) && (int) ( $v['n'] ?? 0 ) === $this->req_keep ) {
+				unset( $v['avant'] );
+				$data['avant'] = $v;
+			}
+		}
 		++$this->s['evt'];
 		$data['n']          = $this->s['evt'];
 		$data['t']          = time();
@@ -272,6 +287,27 @@ class ELP_Engine {
 
 	public function current() {
 		return (int) $this->s['tour'];
+	}
+
+	/**
+	 * 1.13.0 (alpEDIA 0.10.2) · Secondes d'animation à l'écran quand une question ou la fenêtre du propriétaire
+	 * suit tout de suite un lancer de ce joueur : les dés roulent, puis le pion avance case par case.
+	 * Ce temps est ajouté au chrono : l'élève garde tout son temps de réponse.
+	 */
+	private function anim_s( $qui ) {
+		$extra = 0;
+		if ( $this->carte_de && (int) $this->carte_de[0] === (int) $qui ) {
+			// Carte Chance lue, puis le pion avance jusqu'à la case de la carte.
+			$d     = ( (int) ( $this->s['j'][ (string) $qui ]['pos'] ?? 0 ) - (int) $this->carte_de[1] + ELP_Board::N ) % ELP_Board::N;
+			$d     = $d > 20 ? ELP_Board::N - $d : $d;
+			$extra = (int) ceil( 8 + 0.25 * $d );
+		}
+		$l = $this->s['lance'] ?? null;
+		if ( ! $l || (int) ( $l['j'] ?? 0 ) !== (int) $qui || time() - (int) ( $l['t'] ?? 0 ) > 1 ) {
+			return $extra;
+		}
+		$n = min( 12, array_sum( array_map( 'intval', (array) ( $l['des'] ?? array() ) ) ) );
+		return (int) ceil( 3.2 + 0.25 * $n ) + $extra;
 	}
 
 	/** Voisins dans l'ordre de jeu : « droite » = joueur précédent, « gauche » = joueur suivant (la main passe à gauche). */
@@ -573,7 +609,8 @@ class ELP_Engine {
 			'case'  => (int) $c['i'],
 			'titre' => (int) $c['titre'],
 			'frais' => $frais,
-			'fin'   => time() + self::PROPRIO_S,
+			// 1.13.0 : la fenêtre commence quand le pion est arrivé (le temps des dés et du déplacement est ajouté).
+			'fin'   => time() + self::PROPRIO_S + $this->anim_s( $id ),
 			'codes' => array(),
 		);
 	}
@@ -611,7 +648,7 @@ class ELP_Engine {
 				$this->s['p'] = null;
 				return false;
 			}
-			$q = LP_Bank::payload( (int) $this->tirage_item( $r['tirage'] ), true, (int) $r['tirage'] );
+			$q = LP_Bank::payload( (int) $this->tirage_item( $r['tirage'] ), true, (int) $r['tirage'], $this->langue( $qui ) );
 			if ( ( empty( $opts['duel'] ) && ! $qcm_only ) || $this->qcm( $q ) || $k === $tries - 1 ) {
 				break;
 			}
@@ -631,6 +668,7 @@ class ELP_Engine {
 		if ( ! empty( $opts['heures'] ) ) {
 			$chrono *= 2;
 		}
+		$anim = $this->anim_s( $qui );
 		$this->s['p'] = array(
 			'type'   => 'question',
 			'j'      => $this->current(),
@@ -639,9 +677,10 @@ class ELP_Engine {
 			'q'      => $q,
 			'qcm'    => $this->qcm( $q ) && ( (int) $this->p['qcm'] || ! empty( $opts['duel'] ) || $qcm_only ),
 			'bonnes' => LP_Draw::good_letters( $q ),
+			'lang'   => (string) ( $q['langue'] ?? $this->langue( $qui ) ),
 			'chrono' => $chrono,
 			'debut'  => time() + $this->corr_left(),
-			'fin'    => time() + $this->corr_left() + $chrono,
+			'fin'    => time() + $this->corr_left() + $chrono + $anim,
 			'phase'  => 'repondre',
 			'votes'  => array(),
 			'ctx'    => $ctx,
@@ -829,6 +868,10 @@ class ELP_Engine {
 			'votes'       => $votes,
 			'fin'         => time() + self::CORRECTION_S,
 			'vus'         => array(),
+			'qid'         => (int) ( $qq['id'] ?? 0 ),
+			'tid'         => (int) ( $q['tid'] ?? 0 ),
+			'lang'        => (string) ( $q['lang'] ?? 'fr' ),
+			'qcm'         => ! empty( $q['qcm'] ),
 		);
 	}
 
@@ -883,9 +926,10 @@ class ELP_Engine {
 				} elseif ( $juste ) {
 					$this->pay_frais( $v, $o, (int) $ctx['frais'], $ctx['nom'] );
 				} elseif ( ELP_Cards::consume( $o, 'expert' ) ) {
-					$this->log( $this->name( $o ) . ' utilise « Expert reconnu » : pas de 100 $ à verser.' );
+					$this->log( $this->name( $o ) . ' utilise « Expert reconnu » : rien à verser.' );
 				} else {
-					$this->pay( $o, $v, 100, 'le propriétaire s’est trompé' );
+					// 1.13.0 (alpEDIA 0.11.2) : le propriétaire qui se trompe verse au visiteur la moitié des frais qu'il aurait encaissés.
+					$this->pay( $o, $v, (int) round( (int) $ctx['frais'] / 2 ), 'le propriétaire s’est trompé (moitié des frais)' );
 				}
 				break;
 			case 'quarantaine':
@@ -963,7 +1007,11 @@ class ELP_Engine {
 			return;
 		}
 		$e = ELP_Cards::effect( $c );
-		$this->event( array( 'type' => 'chance', 'j' => $id, 'titre' => $c['titre'], 'texte' => $c['texte'], 'garde' => 'code' === $e['k'] ) );
+		// 1.13.0 (alpEDIA 0.11.3) : 'de' = case Chance où la carte est tirée ; l'appli y arrête le pion le temps de lire la carte, puis il avance.
+		$de             = (int) ( $this->s['j'][ (string) $id ]['pos'] ?? 0 );
+		$this->carte_de = array( (int) $id, $de );
+		$this->event( array( 'type' => 'chance', 'j' => $id, 'titre' => $c['titre'], 'texte' => $c['texte'], 'garde' => 'code' === $e['k'], 'de' => $de ) );
+		$this->req_keep = (int) $this->s['evt'];
 		$this->log( $this->name( $id ) . ' tire la carte Chance « ' . $c['titre'] . ' ».', 'chance' );
 		$this->apply_card( $id, $e, $c );
 	}
@@ -1249,8 +1297,9 @@ class ELP_Engine {
 			$prix = max( 0, $prix - 100 );
 			ELP_Cards::consume( $id, 'remise' );
 			$why = ' avec « Remise fournisseur »';
-		} elseif ( 'service' !== ( ELP_Board::get( $a['case'] )['kind'] ?? '' ) ) {
+		} else {
 			// 1.10.0 : entreprise libre : une question avant l'achat. Juste : moitié prix ; faux : prix plein.
+			// 1.13.0 (alpEDIA 0.9.1) : un service libre aussi.
 			if ( $this->argent( $id ) < (int) floor( $prix / 2 ) ) {
 				return new WP_Error( 'elp_argent', 'Tu n’as pas assez d’argent : passe, et l’entreprise sera mise aux enchères.', array( 'status' => 400 ) );
 			}
@@ -1517,6 +1566,9 @@ class ELP_Engine {
 		}
 		if ( 'demarrer' === $op ) {
 			return 'attente' === $this->s['statut'] ? $this->start() : true;
+		}
+		if ( 'langue' === $op ) {
+			return $this->set_langue( $id, (string) ( $a['l'] ?? '' ) );
 		}
 		if ( 'jeu' !== $this->s['statut'] ) {
 			return new WP_Error( 'elp_statut', 'La partie n’a pas commencé.', array( 'status' => 409 ) );
@@ -1965,24 +2017,39 @@ class ELP_Engine {
 		return false;
 	}
 
-	/** Partie en ligne : un joueur qui ne revient plus (3 minutes) est remplacé par l'ordinateur. */
+	/** Partie en ligne : un joueur qui ne revient plus (3 minutes) sort de la partie (1.13.0, comme alpEDIA 0.9.1). */
 	private function replace_absent() {
 		foreach ( $this->lp as $id => $j ) {
 			if ( $this->is_bot( $id ) || ! empty( $this->s['j'][ (string) $id ]['elim'] ) ) {
 				continue;
 			}
 			if ( $j['vu'] && strtotime( $j['vu'] . ' UTC' ) < time() - 180 ) {
-				$this->to_bot( $id, $j['prenom'] . ' ne revient plus : l’ordinateur joue à sa place.' );
+				$this->to_bot( $id, $j['prenom'] . ' ne revient plus.' );
 			}
 		}
 	}
 
+	/**
+	 * 1.13.0 (alpEDIA 0.9.1) : plus de joueur ordinateur. Un joueur qui quitte une partie en ligne, ou qui ne revient plus,
+	 * sort de la partie : ses titres reviennent à la banque ; s'il ne reste qu'un joueur, la partie se termine.
+	 * (Nom gardé pour les appels existants.)
+	 */
 	public function to_bot( $id, $msg ) {
-		$this->s['bots'][ (string) (int) $id ] = $this->s['niveau'] ?? 'moyen';
-		$this->log( $msg );
-		if ( ! array_filter( array_keys( $this->lp ), function ( $k ) { return ! $this->is_bot( $k ) && empty( $this->s['j'][ (string) $k ]['elim'] ); } ) ) {
-			$this->finish_online( 'Plus aucun joueur humain : fin de la partie.' );
+		$id = (int) $id;
+		if ( ! empty( $this->s['j'][ (string) $id ]['elim'] ) ) {
+			return;
 		}
+		$this->log( $msg );
+		$p = $this->s['p'];
+		if ( $p && $id !== $this->current() && in_array( $id, array_map( 'intval', array( $p['j'] ?? 0, $p['qui'] ?? 0, $p['owner'] ?? 0, $p['best'] ?? 0 ) ), true ) ) {
+			// Une décision l'attendait (question, enchère, fenêtre du propriétaire) : on l'abandonne.
+			if ( 'question' === ( $p['type'] ?? '' ) && ! empty( $p['tid'] ) ) {
+				$this->cancel_tirage( (int) $p['tid'] );
+			}
+			$this->s['p'] = null;
+			$this->after_action();
+		}
+		$this->bankrupt( $id, 'quitte' );
 	}
 
 	/** Fin d'une partie en ligne : classement, plateau fermé dans LogiPOLY (écran de fin et PDF). */
@@ -1994,6 +2061,42 @@ class ELP_Engine {
 		$this->event( array( 'type' => 'fin' ) );
 		$wpdb->update( LP_DB::t( 'parties' ), array( 'statut' => 'terminee', 'expires' => gmdate( 'Y-m-d H:i:s' ) ), array( 'id' => (int) $this->p['id'] ) );
 		LP_Pdf::file_url( LP_DB::partie( (int) $this->p['id'] ) );
+	}
+
+	/* ========================================================= Langues */
+
+	/**
+	 * 1.13.0 (alpEDIA 0.11.5) · Langue des questions de chaque joueur (français, allemand, italien) :
+	 * la question, ses propositions et la correction s'affichent dans sa langue, même quand un autre joueur répond.
+	 * Les lettres sont les mêmes (LogiQ mélange les propositions d'après le n° du tirage).
+	 */
+	public function langue( $id ) {
+		$l = (string) ( $this->s['j'][ (string) (int) $id ]['lang'] ?? '' );
+		return '' !== $l ? LP_I18N::clean( $l ) : LP_I18N::of( $this->p );
+	}
+
+	public function set_langue( $id, $l ) {
+		if ( ! isset( LP_I18N::LANGS[ $l ] ) ) {
+			return new WP_Error( 'elp_langue', 'Langue inconnue.', array( 'status' => 400 ) );
+		}
+		$this->s['j'][ (string) (int) $id ]['lang'] = $l;
+		return true;
+	}
+
+	private $q_cache = array();
+	/** La même question dans une autre langue (null : pas traduite, on garde celle du joueur qui répond). */
+	private function q_in( $qid, $tid, $lang, $with ) {
+		$k = $qid . '|' . $tid . '|' . $lang . '|' . ( $with ? 1 : 0 );
+		if ( ! array_key_exists( $k, $this->q_cache ) ) {
+			$q                   = $qid ? LP_Bank::payload( (int) $qid, (bool) $with, (int) $tid, $lang ) : null;
+			$this->q_cache[ $k ] = is_array( $q ) && ( $q['langue'] ?? $lang ) === $lang && ! empty( $q['texte'] ) ? $q : null;
+		}
+		return $this->q_cache[ $k ];
+	}
+
+	/** Langue de celui qui regarde : le joueur, ou la langue de la partie pour le beamer. */
+	private function view_lang( $me ) {
+		return $me ? $this->langue( $me ) : LP_I18N::of( $this->p );
 	}
 
 	/* ========================================================= État public */
@@ -2045,7 +2148,7 @@ class ELP_Engine {
 			'log'     => array_slice( $this->s['log'], 0, $me ? 8 : 14 ),
 			'dernier' => $this->s['dernier'],
 			'lance'   => $this->s['lance'] ?? null,
-			'corr'    => ! empty( $this->s['corr'] ) && (int) $this->s['corr']['fin'] > time() - 60 ? $this->s['corr'] : null,
+			'corr'    => ! empty( $this->s['corr'] ) && (int) $this->s['corr']['fin'] > time() - 60 ? $this->corr_for( $me ) : null,
 			'p'       => $this->public_pending( $me ),
 			'actif'   => (int) $this->s['actif'],
 			'now'     => time(),
@@ -2066,9 +2169,28 @@ class ELP_Engine {
 				'id'     => (int) $me,
 				'titres' => $this->titles_of( $me ),
 				'cartes' => ELP_Cards::hand( $me ),
+				'lang'   => $this->langue( $me ),
 			);
 		}
 		return $out;
+	}
+
+	/** Correction dans la langue de celui qui regarde. */
+	private function corr_for( $me ) {
+		$c    = $this->s['corr'];
+		$lang = $this->view_lang( $me );
+		if ( ! empty( $c['qid'] ) && $lang !== ( $c['lang'] ?? 'fr' ) ) {
+			$t = $this->q_in( (int) $c['qid'], (int) $c['tid'], $lang, true );
+			if ( $t ) {
+				foreach ( array( 'texte', 'contenu', 'image', 'repere', 'theme', 'explication' ) as $k ) {
+					$c[ $k ] = $t[ $k ] ?? '';
+				}
+				$c['choix'] = $c['choix'] ? array_values( (array) ( $t['choix'] ?? array() ) ) : array();
+				$c['reponse'] = array_values( (array) ( $t['reponse'] ?? array() ) );
+				$c['lang']    = $lang;
+			}
+		}
+		return $c;
 	}
 
 	private function public_pending( $me ) {
@@ -2088,6 +2210,15 @@ class ELP_Engine {
 			return $p;
 		}
 		$q    = $p['q'];
+		$lang = $this->view_lang( $me );
+		if ( (int) $me !== (int) $p['qui'] && $lang !== ( $p['lang'] ?? 'fr' ) ) {
+			$t = $this->q_in( (int) ( $q['id'] ?? 0 ), (int) $p['tid'], $lang, true );
+			if ( $t ) {
+				foreach ( array( 'texte', 'contenu', 'image', 'repere', 'theme', 'reponse', 'explication', 'choix' ) as $k ) {
+					$q[ $k ] = $t[ $k ] ?? $q[ $k ] ?? '';
+				}
+			}
+		}
 		$show = 'vote' === $p['phase'] && in_array( (int) $me, (array) ( $p['votants'] ?? array() ), true ) && (int) $me !== (int) $p['qui'];
 		$show = $show || ( 'vote' === $p['phase'] && array( (int) $p['qui'] ) === (array) ( $p['votants'] ?? array() ) && (int) $me === (int) $p['qui'] );
 		$pub  = array(

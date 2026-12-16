@@ -74,7 +74,7 @@
       h = '<button type="button" class="' + k + '" data-case="' + c.i + '" data-nom="' + esc(c.nom) + '" style="' + CELL + ';background:#FFFFFF">' +
         '<span style="width:100%;height:44px;flex:none;background:' + esc(c.couleur) + ';display:flex;align-items:center;justify-content:center">' + (g ? '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">' + SYM[g].replace('"C"', '"' + (DARK_TEXT[g] ? '#1B1E22' : '#FFFFFF') + '"') + '</svg>' : '') + '</span>' +
         '<span style="padding:10px 6px 0;min-height:52px;display:flex;align-items:center;justify-content:center;' + AX + ';font-weight:800;font-size:13.5px;line-height:1.12;color:#1B1E22">' + esc(c.nom) + '</span>' +
-        '<span style="flex:1;width:100%;display:flex;align-items:center;justify-content:center;padding:4px 10px">' + (c.logo ? '<img src="' + esc(c.logo) + '" alt="" style="max-width:124px;max-height:64px;object-fit:contain">' : '') + '</span>' + priceBlock(c.prix, false);
+        '<span style="flex:1;width:100%;display:flex;align-items:center;justify-content:center;padding:4px 10px">' + (c.flou ? '<b aria-hidden="true" style="filter:blur(4px);font-weight:900;font-size:17px;color:#1B1E22">' + esc(c.flou_nom || '') + '</b>' : c.logo ? '<img src="' + esc(c.logo) + '" alt="" style="max-width:124px;max-height:64px;object-fit:contain">' : '') + '</span>' + priceBlock(c.prix, false);
     } else if (c.type === 'titre') {
       var img = SERVICE_IMG[String(c.nom).toLowerCase()] || 'port-maritime';
       h = '<button type="button" class="' + k + ' k-service" data-case="' + c.i + '" data-nom="' + esc(c.nom) + '" style="' + CELL + ';background:#23272D">' +
@@ -180,6 +180,7 @@
     if (fwd >= 1 && fwd <= 12) for (var k = 1; k < fwd; k++) path.push((from + k) % 40);
     else if (back >= 1 && back <= 4) for (var b = 1; b < back; b++) path.push((from - b + 40) % 40);
     el.classList.add('walk');
+    document.body.classList.add('elp-walking'); // 1.13.0 : la case, l'achat, la question attendent que le pion soit arrivé
     var wait = hold - Date.now();
     (function step(i) {
       if (i === 0 && wait > 0) { var w = wait; wait = 0; el._timer = setTimeout(function () { step(0); }, w); return; }
@@ -191,9 +192,22 @@
       } else {
         el.style.left = x + 'px'; el.style.top = y + 'px';
         el.classList.remove('hop'); void el.offsetWidth; el.classList.add('hop');
-        el._timer = setTimeout(function () { el.classList.remove('walk', 'hop'); el._timer = null; }, STEP_MS + 100);
+        el._timer = setTimeout(function () { el.classList.remove('walk', 'hop'); el._timer = null; walkDone(); }, STEP_MS + 100);
       }
     })(0);
+  }
+
+  /** Plus aucun pion en marche : l'appli peut ouvrir la case, l'achat, la question. */
+  function walkDone() {
+    if (document.querySelector('.elp-pawn.walk')) return;
+    document.body.classList.remove('elp-walking');
+    try { window.dispatchEvent(new Event('elp-idle')); } catch (e) {}
+  }
+  /** Dés qui roulent ou pion en marche (1.13.0, comme alpEDIA 0.10.2). */
+  function busy() {
+    if (document.querySelector('.elp-pawn.walk')) return true;
+    document.body.classList.remove('elp-walking');
+    return document.body.classList.contains('elp-rolling');
   }
 
   /** Pions : ils avancent jusqu'à leur nouvelle case. */
@@ -228,6 +242,7 @@
       });
     });
     layer.querySelectorAll('.elp-pawn').forEach(function (el) { if (!seen[el.getAttribute('data-j')]) el.remove(); });
+    if (!document.querySelector('.elp-pawn.walk')) document.body.classList.remove('elp-walking');
   }
 
   function dieFace(n) {
@@ -241,6 +256,30 @@
     return '<div class="elp-dice">' + dieFace(d[0]) + dieFace(d[1]) + '</div>';
   }
 
+  /*
+   * 1.13.0 (alpEDIA 0.9.1) · Dés en 3D : un cube par dé, faces 1 à 6 (faces opposées : 1-6, 2-5, 3-4).
+   * Lancer : le cube tourne sur lui-même en sautillant, puis s'arrête sur le résultat.
+   * spin : le résultat n'est pas encore connu (le serveur répond) : les cubes tournent sans fin.
+   */
+  var FACE = { 1: [0, 0], 6: [0, 180], 3: [0, -90], 4: [0, 90], 5: [-90, 0], 2: [90, 0] };
+  function cube(n, k, mode, ms) {
+    var f = FACE[n] || [0, 0], h = '<span class="elp-die3' + (mode === 'roll' ? ' roll' : mode === 'spin' ? ' spin' : '') + '"><span class="cube" style="';
+    if (mode === 'roll') {
+      var sx = k ? -1 : 1, x1 = f[0] - 12, y1 = f[1] + (k ? 14 : -14);
+      var x0 = x1 - sx * (720 + Math.floor(Math.random() * 180)), y0 = y1 + sx * (540 + Math.floor(Math.random() * 180)), z0 = sx * (90 + Math.floor(Math.random() * 180));
+      h += '--x0:' + x0 + 'deg;--y0:' + y0 + 'deg;--z0:' + z0 + 'deg;--x1:' + x1 + 'deg;--y1:' + y1 + 'deg;animation-duration:' + (ms + (k ? 120 : 0)) + 'ms';
+    } else if (mode !== 'spin') {
+      h += 'transform:rotateX(' + (f[0] - 12) + 'deg) rotateY(' + (f[1] + (k ? 14 : -14)) + 'deg)';
+    }
+    h += '">';
+    ['f1', 'f6', 'f3', 'f4', 'f5', 'f2'].forEach(function (c, i) { h += '<span class="side ' + c + '">' + dieFace([1, 6, 3, 4, 5, 2][i]) + '</span>'; });
+    return h + '</span><span class="shadow"></span></span>';
+  }
+  function dice3(d, mode, ms) {
+    d = d && d[0] ? d : [1, 1];
+    return '<div class="elp-dice elp-dice3' + (mode === 'land' ? ' landed' : '') + '">' + cube(d[0], 0, mode, ms || SHAKE_MS) + cube(d[1], 1, mode, ms || SHAKE_MS) + '</div>';
+  }
+
   /* Lancer de dés animé : les dés tremblent de gauche à droite en changeant de face (SHAKE_MS),
      puis s'arrêtent sur le résultat. Les pions attendent la fin de l'animation pour avancer. */
   var SHAKE_MS = 1400, hold = 0, started = {};
@@ -252,12 +291,8 @@
     preT0 = Date.now();
     el.setAttribute('data-k', 'pre'); el.hidden = false; el.classList.add('shaking');
     document.body.classList.add('elp-rolling');
-    (function spin() {
-      if (el.getAttribute('data-k') !== 'pre') return;
-      if (Date.now() - preT0 > 6000) { stopPre(el); return; }
-      el.innerHTML = '<div class="elp-dice">' + dieFace(rnd()) + dieFace(rnd()) + '</div><span>' + (rolling || '') + '</span>';
-      setTimeout(spin, 120);
-    })();
+    el.innerHTML = dice3([rnd(), rnd()], 'spin') + '<span>' + (rolling || '') + '</span>';
+    setTimeout(function () { if (el.getAttribute('data-k') === 'pre') stopPre(el); }, 6000);
   }
   function stopPre(el) {
     if (!el || el.getAttribute('data-k') !== 'pre') return;
@@ -276,17 +311,16 @@
     if (pre && !started[key]) started[key] = preT0;
     if (!started[key]) started[key] = (reduce || nowSec - ev.t > 4) ? -1 : Date.now();
     var t0 = started[key];
-    function final() { document.body.classList.remove('elp-rolling'); el.classList.remove('shaking'); el.innerHTML = '<div class="elp-dice land">' + dieFace(ev.des[0]) + dieFace(ev.des[1]) + '</div><span>' + label + '</span>'; }
-    if (t0 < 0 || Date.now() - t0 >= SHAKE_MS) { final(); return; }
+    function final(anim) { document.body.classList.remove('elp-rolling'); el.classList.remove('shaking'); el.innerHTML = dice3(ev.des, anim ? 'land' : '') + '<span>' + label + '</span>'; }
+    if (t0 < 0 || Date.now() - t0 >= SHAKE_MS) { final(false); return; }
     hold = Math.max(hold, t0 + SHAKE_MS);
     el.classList.add('shaking');
     document.body.classList.add('elp-rolling'); // Le résultat (case d'arrivée, achat…) reste caché pendant l'animation.
-    (function spin() {
-      if (el.getAttribute('data-k') !== key) return;
-      if (Date.now() - t0 >= SHAKE_MS) { final(); return; }
-      el.innerHTML = '<div class="elp-dice">' + dieFace(rnd()) + dieFace(rnd()) + '</div><span>' + (rolling || '') + '</span>';
-      setTimeout(spin, 120);
-    })();
+    // Les cubes roulent jusqu'au résultat (au moins 0,9 s, même si l'appui a fait tourner les dés avant la réponse du serveur).
+    var left = Math.max(900, t0 + SHAKE_MS - Date.now());
+    hold = Math.max(hold, Date.now() + left);
+    el.innerHTML = dice3(ev.des, 'roll', left) + '<span>' + (rolling || '') + '</span>';
+    setTimeout(function () { if (el.getAttribute('data-k') === key) final(true); }, left + 140);
   }
 
   /** Dés au centre du plateau, quelques secondes après un lancer (beamer). */
@@ -296,5 +330,5 @@
 
   function icon(name, size) { return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICON[name] || '').replace(/"C"/g, '"currentColor"') + '</svg>'; }
 
-  window.ELPBoard = { render: render, placePawns: placePawns, paint: paint, fit: fit, dice: dice, die: dieFace, showRoll: showRoll, rollFx: rollFx, preRoll: preRoll, stopPre: stopPre, icon: icon, esc: esc, center: center };
+  window.ELPBoard = { busy: busy, dice3: dice3, render: render, placePawns: placePawns, paint: paint, fit: fit, dice: dice, die: dieFace, showRoll: showRoll, rollFx: rollFx, preRoll: preRoll, stopPre: stopPre, icon: icon, esc: esc, center: center };
 })();

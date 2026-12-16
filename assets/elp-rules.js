@@ -6,14 +6,15 @@
     depart: ['Le départ', 'Chaque joueur commence sur GO avec 1 500 $. On joue dans l’ordre d’inscription. Ton téléphone t’avertit quand c’est ton tour.'],
     tour: ['Ton tour', 'Touche « Lancer les dés » : ton pion avance tout seul du total des deux dés. Fais ce que demande la case, puis touche « Fin de mon tour ». Un double 6 te fait rejouer une fois.'],
     go: ['La case GO', 'Chaque fois que ton pion passe sur GO ou s’y arrête, la banque te verse 200 $.'],
-    achat: ['Acheter', 'Une entreprise sans propriétaire : pour l’acheter, tu réponds à une question. Juste : tu paies la moitié du prix ; faux : le prix plein. Un service s’achète au prix écrit sur la case, sans question. Si tu n’achètes pas, le titre est mis aux enchères (sans question : le gagnant paie son offre).'],
+    achat: ['Acheter', 'Une entreprise ou un service sans propriétaire : pour l’acheter, tu réponds à une question. Juste : tu paies la moitié du prix ; faux : le prix plein. Si tu n’achètes pas, le titre est mis aux enchères (sans question).'],
     enchere: ['Les enchères', 'Elles durent 30 secondes. Chaque offre doit être plus haute que la précédente, sans dépasser ton argent. Le meilleur enchérisseur paie son offre à la banque et reçoit le titre. Sans offre, le titre reste à la banque.'],
     loyer: ['Chez un concurrent', 'Sur l’entreprise d’un concurrent, tu tires une Carte Question. Réponse juste : tu ne paies rien. Réponse fausse : tu paies au propriétaire les frais logistiques de son titre.'],
-    proprio: ['Le propriétaire répond', 'Pendant 5 secondes avant la question, le propriétaire peut toucher « Je réponds à sa place ». S’il répond juste, le visiteur lui paie ses frais. S’il se trompe, il verse 100 $ au visiteur.'],
+    proprio: ['Le propriétaire répond', 'Quand ton pion arrive chez lui, le propriétaire est prévenu. Pendant 10 secondes avant la question, il peut toucher « Je réponds à sa place ». S’il répond juste, le visiteur lui paie ses frais. S’il se trompe, il verse au visiteur la moitié de ces frais.'],
     reponse: ['Répondre', 'Propositions affichées : touche ta réponse, l’appli corrige tout de suite. Sans propositions : réponds à voix haute, puis touche « J’ai répondu » ; les autres joueurs votent. Chrono écoulé sans réponse : faux.'],
-    correction: ['La correction', 'Après chaque question, la correction s’affiche sur tous les téléphones et au beamer : la question, la bonne réponse en vert et l’explication. Le jeu reprend après 15 s, ou dès que tout le monde a touché « J’ai vu ».'],
+    correction: ['La correction', 'Après chaque question, la correction s’affiche sur tous les téléphones et au beamer. Juste : la question et la bonne réponse. Faux : toutes les propositions, la bonne en vert et la réponse choisie en rouge. Le jeu reprend après 15 s, ou dès que tout le monde a touché « J’ai vu ».'],
+    entrainement: ['T’entraîner', 'Quand un autre joueur répond, tu vois aussi la question et ses propositions : choisis ta réponse pour t’entraîner. Ça ne compte pas dans la partie. Tu vois ensuite si tu avais juste, et ton score d’entraînement de la partie.'],
     vote: ['Le vote', 'Regarde la réponse attendue et dis si la réponse donnée à voix haute était juste. La majorité décide. En cas d’égalité ou sans vote, la réponse compte comme juste.'],
-    service: ['Les services', 'Port maritime, Dédouanement, Terminal conteneurs, Centre courrier et Transbordement se paient sans question : 50 $ si le propriétaire en a 1, puis 100, 150, 200 et 250 $ s’il en a 2, 3, 4 ou 5.'],
+    service: ['Les services', 'Port maritime, Dédouanement, Terminal conteneurs, Centre courrier et Transbordement : libres, ils s’achètent avec une question, comme une entreprise. Chez un concurrent, ils se paient sans question : 50 $ si le propriétaire en a 1, puis 100, 150, 200 et 250 $ s’il en a 2, 3, 4 ou 5.'],
     groupe: ['Le groupe complet', 'Un joueur qui possède toutes les entreprises d’une même couleur encaisse le double des frais sur chacune d’elles.'],
     chance: ['Les cartes Chance', 'Sur une case Chance, une carte est tirée. Son effet s’applique tout seul : argent, déplacement, question ou choix d’un joueur. Une carte « à garder » va dans l’onglet Cartes.'],
     choix: ['Faire un choix', 'Certaines cartes te demandent de choisir un joueur, une case ou un titre. Tu as 60 secondes ; ensuite, l’appli choisit au hasard.'],
@@ -57,8 +58,10 @@
         if (c === 'loyer') k = ['loyer', 'proprio'];
         else if (c === 'quarantaine') k = ['quarantaine'];
         else if (c === 'duel') k = ['battle'];
+        else if (c === 'achat') k = ['achat'];
         else k = ['chance'];
         k.push(p.phase === 'vote' ? 'vote' : 'reponse');
+        if (p.phase !== 'vote' && p.qui !== me && !(p.duel || []).length && p.qcm) k.push('entrainement');
         return k;
       }
     }
@@ -86,9 +89,9 @@
   /** Partie en ligne : quelques règles changent. */
   var BASE = {}, ONLINE = {
     reponse: ['Répondre', 'En ligne, chaque question a des propositions : touche ta réponse, l’appli corrige tout de suite. Chrono écoulé sans réponse : faux.'],
-    inactif: ['Joueur absent', 'Après 2 minutes sans action, le tour passe au joueur suivant. Après 3 minutes sans connexion, l’ordinateur prend ta place jusqu’à la fin.'],
+    inactif: ['Joueur absent', 'Après 2 minutes sans action, le tour passe au joueur suivant. Après 3 minutes sans connexion, tu sors de la partie : tes titres reviennent à la banque.'],
     fin: ['La fin de la partie', 'La partie s’arrête toute seule à la fin du temps choisi (20, 40 ou 60 minutes). Le classement compte la fortune : argent plus titres au prix d’achat. Chacun peut télécharger le PDF des questions.'],
-    ordi: ['Joueur remplacé', 'Si un joueur quitte la partie ou n’est plus connecté depuis 3 minutes, l’ordinateur joue à sa place jusqu’à la fin, pour que la partie continue.']
+    ordi: ['Joueur qui part', 'Si un joueur quitte la partie ou n’est plus connecté depuis 3 minutes, il sort de la partie : ses titres reviennent à la banque. S’il ne reste qu’un joueur, la partie se termine.']
   };
   function setOnline(on) {
     Object.keys(ONLINE).forEach(function (k) {

@@ -353,3 +353,94 @@ html,body{overflow-x:hidden;max-width:100%}
   .backbar{padding-left:max(12px,calc(50vw - 310px));padding-right:max(12px,calc(50vw - 310px))}
 }
 @media (min-width:900px){.qtext{font-size:21px}.choice{font-size:16px}.sheet{max-width:720px}}
+
+/* 1.13.0 (alpEDIA 0.9.1) · Dés en 3D : cubes qui roulent et sautillent, puis s'arrêtent sur le résultat */
+.elp-dice3{--d:104px;display:flex;justify-content:center;gap:calc(var(--d)*.42);align-items:flex-end;padding-top:calc(var(--d)*.35)}
+.rollfx .elp-dice3{--d:min(26vw,112px);gap:12vw}
+.elp-roll .elp-dice3{--d:220px}
+.elp-die3{position:relative;display:inline-block;width:var(--d);height:var(--d);perspective:calc(var(--d)*6)}
+.elp-die3 .cube{position:absolute;inset:0;transform-style:preserve-3d}
+.elp-die3 .side{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.elp-dice3 .elp-die3 .elp-die{width:100%;height:100%;padding:16%;gap:7%;border-width:calc(var(--d)*.055);border-radius:18%;animation:none!important;box-shadow:inset 0 0 0 calc(var(--d)*.02) #fff,inset 0 calc(var(--d)*-.06) 0 #E6E9EE}
+.elp-die3 .f1{transform:translateZ(calc(var(--d)/2))}
+.elp-die3 .f6{transform:rotateY(180deg) translateZ(calc(var(--d)/2))}
+.elp-die3 .f3{transform:rotateY(90deg) translateZ(calc(var(--d)/2))}
+.elp-die3 .f4{transform:rotateY(-90deg) translateZ(calc(var(--d)/2))}
+.elp-die3 .f5{transform:rotateX(90deg) translateZ(calc(var(--d)/2))}
+.elp-die3 .f2{transform:rotateX(-90deg) translateZ(calc(var(--d)/2))}
+.elp-die3 .shadow{position:absolute;left:8%;right:8%;bottom:-16%;height:12%;border-radius:50%;background:rgba(0,0,0,.28);filter:blur(4px);z-index:-1}
+.elp-die3.roll .cube{animation:elpTumble 1.3s cubic-bezier(.12,.55,.22,1) both}
+.elp-die3.roll{animation:elpHop 1.3s ease-out both}
+.elp-die3.roll .shadow{animation:elpShadow 1.3s ease-out both}
+.elp-die3.spin .cube{animation:elpSpin .7s linear infinite}
+.elp-die3.spin+.elp-die3.spin .cube{animation-duration:.82s;animation-direction:reverse}
+.elp-die3.spin{animation:elpBob .45s ease-in-out infinite alternate}
+.elp-dice3.landed .elp-die3{animation:elpThud .35s ease-out both}
+@keyframes elpTumble{from{transform:rotateX(var(--x0)) rotateY(var(--y0)) rotateZ(var(--z0))}to{transform:rotateX(var(--x1)) rotateY(var(--y1)) rotateZ(0deg)}}
+@keyframes elpSpin{from{transform:rotateX(0) rotateY(0) rotateZ(0)}to{transform:rotateX(360deg) rotateY(720deg) rotateZ(180deg)}}
+@keyframes elpBob{from{transform:translateY(0)}to{transform:translateY(-18%)}}
+@keyframes elpHop{0%{transform:translate(-60%,-55%) scale(.7)}22%{transform:translate(-20%,0) scale(1)}40%{transform:translate(0,-38%)}58%{transform:translate(8%,0)}72%{transform:translate(4%,-14%)}84%{transform:translate(2%,0)}92%{transform:translate(1%,-4%)}100%{transform:none}}
+@keyframes elpShadow{0%{opacity:0;transform:scale(.4)}22%{opacity:1;transform:scale(1)}40%{opacity:.45;transform:scale(.7)}58%{opacity:1;transform:scale(1)}72%{opacity:.75;transform:scale(.88)}84%,100%{opacity:1;transform:scale(1)}}
+@keyframes elpThud{0%{transform:scale(1.08,.9)}60%{transform:scale(.98,1.03)}100%{transform:none}}
+@media (prefers-reduced-motion:reduce){.elp-die3.roll,.elp-die3.roll .cube,.elp-die3.roll .shadow,.elp-die3.spin,.elp-die3.spin .cube,.elp-dice3.landed .elp-die3{animation:none}}
+
+/* 1.13.0 (alpEDIA 0.10.2) · Le pion avance : la case, l'achat, la question attendent qu'il soit arrivé */
+.walkmsg{display:none}
+.elp-walking section.turn>*{visibility:hidden}
+.elp-walking section.turn>.walkmsg{display:block;visibility:visible}
+.elp-rolling section.turn>.walkmsg{visibility:hidden}
+
+/* 1.13.0 (alpEDIA 0.10.3, 0.11.1) · Correction dans la mise en page de la question, entraînement des autres joueurs */
+.qhead.vhead{border-radius:14px;padding:12px 14px;color:#fff;margin:0 0 10px}
+.qhead.vhead.ok{background:var(--ok)}
+.qhead.vhead.ko{background:var(--ko)}
+.qhead.vhead h2{font-size:20px;margin:0;color:#fff}
+.qhead.vhead small{display:block;font-size:11px;font-weight:700;letter-spacing:.1em;opacity:.9}
+.choice.good,.choice.bad{position:relative}
+.choice.good{border-color:var(--ok);background:var(--okbg,#E3F4EA)}
+.choice.bad{border-color:var(--ko);background:var(--kobg,#FBE4E2)}
+.choice .vmark{margin-left:auto;flex:none;font-weight:800;font-size:18px;line-height:1.2}
+.choice.good .vmark{color:var(--ok)}
+.choice.bad .vmark{color:var(--ko)}
+.choice>span:not(.vmark){flex:1;min-width:0}
+.choice.mine{box-shadow:0 0 0 3px var(--ink,#1B1E22)}
+.choice .tarep{display:block;margin-top:4px;font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}
+.banner.okb{background:var(--okbg,#E3F4EA);border-color:var(--ok);color:#1F5C39}
+.banner.kob{background:var(--kobg,#FBE4E2);border-color:var(--ko);color:#601410}
+.choice:disabled{opacity:1;cursor:default}
+.choice:disabled:not(.sel){opacity:.6}
+.lab{font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted,#5A606A)}
+/* 1.13.0 (alpEDIA 0.11.2) · Chez un concurrent : ce que chacun risque */
+.pstakes{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:6px}
+.pstakes li{padding:8px 12px;border-radius:10px;font-weight:600}
+.pstakes li.ok{background:var(--okbg,#E3F4EA);color:#1F5C39}
+.pstakes li.ko{background:var(--kobg,#FBE4E2);color:#601410}
+.chez{display:flex;align-items:center;gap:12px;margin:0 0 6px}
+.chez .ini{flex:none;width:40px;height:40px;border-radius:50%;color:#fff;font:800 18px/40px var(--disp);text-align:center;box-shadow:0 0 0 3px #fff,0 0 0 4px rgba(0,0,0,.2)}
+.chez small{font-weight:700;color:var(--muted,#5A606A);text-transform:uppercase;letter-spacing:.06em;font-size:12px}
+.chez h2{margin:0;font-size:22px}
+/* 1.13.0 (alpEDIA 0.11.3) · Calculatrice sur les questions avec des nombres */
+.calcw{margin-top:12px}
+.calcbtn::before{content:"";display:inline-block;width:14px;height:16px;margin-right:6px;vertical-align:-2px;border:2px solid currentColor;border-radius:3px;box-sizing:border-box;background:linear-gradient(currentColor,currentColor) 2px 2px/6px 3px no-repeat}
+.calc{margin-top:8px;background:#23272D;border-radius:16px;padding:12px;max-width:340px}
+.calc[hidden]{display:none}
+.calc-d{display:block;background:#E8F0E2;color:#16202A;border-radius:10px;padding:10px 12px;font:700 26px/1.2 var(--disp),Inter,sans-serif;text-align:right;min-height:34px;overflow-x:auto;white-space:nowrap}
+.calc-k{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
+.calc-k button{min-height:48px;border-radius:10px;border:0;background:#3A4450;color:#fff;font:700 20px/1 Inter,sans-serif;cursor:pointer}
+.calc-k button.op{background:var(--jaune,#FFE500);color:#16202A}
+.calc-k button.fn{background:#5E6873}
+.calc-k button:active{transform:translateY(1px)}
+/* 1.13.0 (alpEDIA 0.11.4) · Journal complet, avec l'heure */
+.logl li time{display:inline-block;min-width:42px;margin-right:6px;color:var(--muted,#5A606A);font-variant-numeric:tabular-nums;font-size:12px;font-weight:700}
+.bigbar .bighint{font-size:12px;color:#C9CED4;font-weight:600;margin-left:auto}
+/* 1.13.0 (alpEDIA 0.11.1) · Cartes Échange, Rachat, Prise : cartes de titre complètes */
+.topt{border-top:1px solid var(--ligne,#DADDE2);padding:14px 0 6px}
+.topt .title-card{margin:0 0 8px}
+.tinfo{margin:0 0 10px;line-height:1.5}
+.tmine{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin:6px 0 12px}
+.tmine button{text-align:left;border:2px solid var(--ligne,#DADDE2);border-radius:12px;background:#fff;padding:8px 10px;min-height:56px;font:600 14px/1.25 Inter,sans-serif;cursor:pointer}
+.tmine button i{display:block;height:6px;border-radius:3px;margin-bottom:6px}
+.tmine button small{display:block;color:var(--muted,#5A606A);font-weight:500;font-size:12px}
+.tmine button.on{border-color:var(--ink,#1B1E22);box-shadow:0 0 0 3px var(--jaune,#FFE500)}
+.langs{display:flex;gap:8px;flex-wrap:wrap}
+.langs .btn[aria-pressed="true"]{background:var(--jaune,#FFE500);border-color:var(--ink,#1B1E22)}

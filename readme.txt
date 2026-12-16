@@ -4,7 +4,7 @@ Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 8.1
 Requires Plugins: logipoly
-Stable tag: 1.12.2
+Stable tag: 1.13.0
 License: GPLv2 or later
 
 La version entièrement virtuelle de logiPOLY : plateau, dés, pions et argent sur le téléphone, et une vue beamer pour la classe.
@@ -15,7 +15,7 @@ e-logiPOLY s'appuie entièrement sur LogiPOLY (1.9.2 ou plus récent) : mêmes p
 
 * Chaque élève joue sur son téléphone : dés, pion, argent, titres, cartes.
 * Banque automatique : achats, enchères de 30 s, frais (groupe complet ×2, barème des services), taxes, hypothèques, cessions, faillite.
-* Carte Question chez un concurrent ; le propriétaire peut répondre à la place du visiteur pendant 5 s. Réponses libres : les autres joueurs votent.
+* Carte Question chez un concurrent ; le propriétaire peut répondre à la place du visiteur pendant 10 s. Réponses libres : les autres joueurs votent.
 * Les 61 cartes Chance s'appliquent toutes seules ; les cartes à garder servent au bon moment.
 * Battle en duel sur les téléphones.
 * Tour passé après 2 minutes sans jouer.
@@ -23,6 +23,23 @@ e-logiPOLY s'appuie entièrement sur LogiPOLY (1.9.2 ou plus récent) : mêmes p
 * Fin de partie : classement par fortune (argent + titres au prix d'achat) et PDF des questions.
 
 == Changelog ==
+
+= 1.13.0 =
+Nouveautés reprises d'alpEDIA (0.9.1 à 0.11.7) :
+* Question vue par tous : pendant qu'un joueur répond, les autres voient la question et ses propositions et peuvent répondre pour s'entraîner (sans effet sur la partie). Ceux qui n'ont pas encore choisi voient seulement si sa réponse était juste ou fausse, puis la correction après leur choix (ou « Voir la correction sans répondre »). Score d'entraînement de la partie gardé sur le téléphone.
+* Nouvelle correction : juste, la question et la bonne réponse ; faux, toutes les propositions, la bonne en vert et la réponse choisie en rouge.
+* Calculatrice sur les questions avec des nombres.
+* Chez un concurrent : « Tu es chez … ! » pour le visiteur (ce qu'il risque) ; le propriétaire est prévenu dès le lancer, puis a 10 s (au lieu de 5) après l'arrivée du pion pour répondre à sa place. Nouvelle règle : le propriétaire qui se trompe verse au visiteur la moitié des frais (au lieu de 100 $).
+* Langue des questions de chaque joueur (français, allemand, italien) : question, propositions et correction dans sa langue, avec les mêmes lettres. Choix dans les règles (?) et la salle d'attente.
+* Onglet Journal complet : toutes les opérations de la partie, avec l'heure (300 lignes à la fois).
+* Un service libre s'achète aussi avec une question (juste : moitié prix).
+* Plateau en grand : plus de boutons + et − ; zoom en pinçant, double-tap, double-clic ou Ctrl + molette.
+* Le pion avance case par case avant que la case, la question ou la carte s'affichent ; ce temps est ajouté au chrono.
+* Carte Chance qui déplace le pion : la carte s'affiche d'abord, puis le pion avance (« OK, j'avance »).
+* Cartes Échange, Rachat et Prise : la carte de titre complète de chaque titre possible, et mes titres à choisir.
+* Dés en 3D.
+* Plus de joueur ordinateur : un joueur qui quitte une partie en ligne ou ne revient plus (3 min) sort de la partie, ses titres reviennent à la banque.
+* Entreprises floutées ou en nom neutre (réglage de LogiPOLY 1.15.0 › Titres de propriété).
 
 = 1.12.2 =
 * Partie en ligne : seuls les modules qui ont des questions à propositions (QCM, vrai/faux) sont proposés aux élèves.

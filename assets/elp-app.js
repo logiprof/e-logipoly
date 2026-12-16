@@ -9,6 +9,7 @@
   var tab = 'plateau';
   var offset = 0;        // horloge serveur - horloge locale
   var sig = '', boardSig = '';
+  var langSent = false;
   var seenEvt = -1, evtShown = null, sel = {}, pollT = null, busy = false, sheet = null;
   var RU = window.ELPRules, ruleOpen = {};
 
@@ -154,7 +155,7 @@
   /** Quitter la partie, en deux temps : explication, puis confirmation. */
   function quitOnline(step) {
     var jeu = D && D.statut === 'jeu';
-    var why = D && D.online ? (jeu ? 'L’ordinateur jouera à ta place jusqu’à la fin.' : 'Ta place se libère pour un autre joueur.') : (jeu ? 'Tu es retiré du plateau : tes titres retournent à la banque et tu ne pourras plus rejouer dans cette partie.' : 'Ta place se libère sur ce plateau.');
+    var why = D && D.online ? (jeu ? 'Tu sors de la partie : tes titres retournent à la banque.' : 'Ta place se libère pour un autre joueur.') : (jeu ? 'Tu es retiré du plateau : tes titres retournent à la banque et tu ne pourras plus rejouer dans cette partie.' : 'Ta place se libère sur ce plateau.');
     if (!step) {
       openSheet('<h2>Quitter la partie ?</h2><p>' + why + '</p><button class="btn ko w" data-go="quitter2">Quitter</button><button class="btn w" style="margin-top:8px" data-close>Annuler</button>');
       return;
@@ -241,6 +242,11 @@
     offset = d.now - Date.now() / 1000;
     var prevTour = D ? D.tour : 0;
     D = d;
+    if (d.moi && !langSent) {
+      langSent = true;
+      var LS = ''; try { LS = localStorage.getItem('elp_lang') || ''; } catch (e) {}
+      if (LS && LS !== d.moi.lang) setTimeout(function () { act('langue', { l: LS }); }, 50);
+    }
     var s = JSON.stringify([d.statut, d.tour, d.phase, d.fin_auto, d.des, d.joueurs, d.props, d.p, d.dernier, d.corr ? [d.corr.n, d.corr.fin > now(), (d.corr.vus || []).length] : 0, d.offres, d.moi, d.effets, d.log && d.log[0], d.annuler, d.fin_tour, d.manche]);
     if (s !== sig || force) { sig = s; render(); }
     if (d.statut === 'jeu' && d.tour === me() && prevTour !== me() && prevTour) {
@@ -297,7 +303,7 @@
       boardSig = bsig;
     }
     var bb = root.querySelector('.elp-board');
-    if (bb) { B.placePawns(bb, D, me()); }
+    if (bb) { B.placePawns(bb, pawnState(), me()); }
     if (big) updateBig();
     Object.keys(keep).forEach(function (k) { var el = root.querySelector('[data-keep="' + k + '"]'); if (el && keep[k] !== '') el.value = keep[k]; });
     var seen = false; try { seen = !!localStorage.getItem(introKey()); } catch (er) { seen = true; }
@@ -311,13 +317,13 @@
     if (D.online) {
       return '<div class="card" style="text-align:center"><img src="' + esc(C.logo) + '" alt="logiPOLY" style="width:200px"><h2 style="margin:10px 0 4px">En attente de joueurs</h2><p class="muted">Partie en ligne · ' + js.length + ' joueur' + (js.length > 1 ? 's' : '') + '. Elle commence quand elle est complète, ou quand un joueur touche « Commencer ».</p></div>' +
         '<div class="plist" style="margin:12px 0">' + js.map(function (j) { return '<div class="prow"><span class="dot" style="background:' + j.couleur + '"></span><span class="nm">' + esc(j.prenom) + (j.bot ? '<small>Ordinateur · ' + esc(NIV[D.niveau] || '') + '</small>' : (j.id === me() ? '<small>toi</small>' : '')) + '</span></div>'; }).join('') + '</div>' +
-        '<button class="btn q w" data-intro="0" style="margin-bottom:10px">Les règles en 6 étapes</button>' +
+        '<button class="btn q w" data-intro="0" style="margin-bottom:10px">Les règles en 6 étapes</button>' + langBox() +
         (js.length >= 2 ? '<button class="btn y w" data-act="demarrer">Commencer maintenant (' + js.length + ' joueurs)</button>' : '') +
         '<button class="btn w" style="margin-top:10px" data-go="quitter">Quitter</button>';
     }
     return '<div class="card" style="text-align:center"><img src="' + esc(C.logo) + '" alt="logiPOLY" style="width:200px"><h2 style="margin:10px 0 4px">En attente des joueurs</h2><p class="muted">Les autres joueurs scannent le QR code de la fiche ou tapent le code <b class="money">' + esc(D.partie.code) + '</b>.</p></div>' +
       '<div class="plist" style="margin:12px 0">' + js.map(function (j) { return '<div class="prow"><span class="dot" style="background:' + j.couleur + '"></span><span class="nm">' + esc(j.prenom) + '</span><span class="muted">1 500 $</span></div>'; }).join('') + '</div>' +
-      '<button class="btn q w" data-intro="0" style="margin-bottom:10px">Les règles en 6 étapes</button>' +
+      '<button class="btn q w" data-intro="0" style="margin-bottom:10px">Les règles en 6 étapes</button>' + langBox() +
       (js.length >= 2 ? '<button class="btn y w" data-act="demarrer">Commencer la partie (' + js.length + ' joueurs)</button><p class="muted" style="text-align:center">Tout le monde est là ? Un seul joueur touche le bouton.</p>' : '<p class="muted" style="text-align:center">Il faut au moins 2 joueurs.</p>') +
       '<button class="btn w" style="margin-top:10px" data-go="quitter">Quitter la partie</button>';
   }
@@ -328,23 +334,68 @@
     if (big) return;
     big = document.createElement('div');
     big.className = 'bigview'; big.setAttribute('role', 'dialog'); big.setAttribute('aria-modal', 'true'); big.setAttribute('aria-label', 'Le plateau en grand');
-    big.innerHTML = '<div class="bigbar"><b>Le plateau</b><button class="btn sm" data-zoom="-1" aria-label="Zoom arrière">−</button><button class="btn sm" data-zoom="1" aria-label="Zoom avant">+</button><button class="btn sm y" data-big="0">Fermer</button></div><div class="bigscroll"><div class="bigin">' + B.render(cases || [], D, { mode: 'beamer', services: C.services, logo: C.logo }) + '</div></div>';
+    big.innerHTML = '<div class="bigbar"><b>Le plateau</b><span class="bighint">Pince pour zoomer</span><button class="btn sm y" data-big="0">Fermer</button></div><div class="bigscroll"><div class="bigin">' + B.render(cases || [], D, { mode: 'beamer', services: C.services, logo: C.logo }) + '</div></div>';
     document.body.appendChild(big);
     document.body.style.overflow = 'hidden';
     bigZoom = 1; sizeBig(); updateBig();
+    pinchZoom(big.querySelector('.bigscroll'));
     big.querySelector('[data-big="0"]').focus();
+  }
+  /** Largeur du plateau en grand à zoom 1 (tout le plateau visible). */
+  function bigBase() { var sc = big.querySelector('.bigscroll'); return Math.min(sc.clientWidth, sc.clientHeight) - 12; }
+  /** Zoom en gardant sous les doigts (px, py : point dans la fenêtre) le même endroit du plateau. */
+  function zoomTo(z, px, py) {
+    if (!big) return;
+    z = Math.max(1, Math.min(4, z));
+    var sc = big.querySelector('.bigscroll'), inn = big.querySelector('.bigin'), r = z / bigZoom;
+    if (px == null) { px = sc.clientWidth / 2; py = sc.clientHeight / 2; }
+    var x = sc.scrollLeft + px, y = sc.scrollTop + py;
+    bigZoom = z; inn.style.width = (bigBase() * z) + 'px';
+    B.fit(big.querySelector('.elp-board'));
+    sc.scrollLeft = x * r - px; sc.scrollTop = y * r - py;
+  }
+  /*
+   * 1.13.0 (alpEDIA 0.11.3, 0.11.7) · Plus de boutons + et − : pincer avec deux doigts, toucher deux fois pour zoomer
+   * ou revenir ; à l'ordinateur, double-clic, Ctrl + molette ou pincement du pavé tactile.
+   */
+  function pinchZoom(sc) {
+    var d0 = 0, z0 = 1, lastTap = 0;
+    function dist(t) { var dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY; return Math.sqrt(dx * dx + dy * dy); }
+    function mid(t) { var r = sc.getBoundingClientRect(); return [(t[0].clientX + t[1].clientX) / 2 - r.left, (t[0].clientY + t[1].clientY) / 2 - r.top]; }
+    sc.addEventListener('touchstart', function (e) {
+      if (e.touches.length === 2) { d0 = dist(e.touches); z0 = bigZoom; e.preventDefault(); }
+      else if (e.touches.length === 1) {
+        var t = Date.now();
+        if (t - lastTap < 300) { var r = sc.getBoundingClientRect(); zoomTo(bigZoom > 1.2 ? 1 : 2.5, e.touches[0].clientX - r.left, e.touches[0].clientY - r.top); e.preventDefault(); lastTap = 0; }
+        else lastTap = t;
+      }
+    }, { passive: false });
+    sc.addEventListener('touchmove', function (e) {
+      if (e.touches.length === 2 && d0) { e.preventDefault(); var m = mid(e.touches); zoomTo(z0 * dist(e.touches) / d0, m[0], m[1]); }
+    }, { passive: false });
+    sc.addEventListener('touchend', function (e) { if (e.touches.length < 2) d0 = 0; });
+    sc.addEventListener('dblclick', function (e) { var r = sc.getBoundingClientRect(); zoomTo(bigZoom > 1.2 ? 1 : 2.5, e.clientX - r.left, e.clientY - r.top); });
+    sc.addEventListener('wheel', function (e) {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      var r = sc.getBoundingClientRect();
+      zoomTo(bigZoom * Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top);
+    }, { passive: false });
+    var g0 = 1;
+    sc.addEventListener('gesturestart', function (e) { e.preventDefault(); g0 = bigZoom; });
+    sc.addEventListener('gesturechange', function (e) { e.preventDefault(); var r = sc.getBoundingClientRect(); zoomTo(g0 * e.scale, e.clientX - r.left, e.clientY - r.top); });
   }
   function closeBig() { if (big) { big.remove(); big = null; document.body.style.overflow = ''; } }
   function sizeBig() {
     if (!big) return;
     var sc = big.querySelector('.bigscroll'), side = Math.min(sc.clientWidth, sc.clientHeight) - 12;
     var inn = big.querySelector('.bigin'); inn.style.width = (side * bigZoom) + 'px';
-    var bd = big.querySelector('.elp-board'); B.fit(bd); B.placePawns(bd, D, me());
+    var bd = big.querySelector('.elp-board'); B.fit(bd); B.placePawns(bd, pawnState(), me());
     sc.scrollLeft = (sc.scrollWidth - sc.clientWidth) / 2; sc.scrollTop = (sc.scrollHeight - sc.clientHeight) / 2;
   }
   function updateBig() {
     var bd = big && big.querySelector('.elp-board');
-    if (bd) { B.placePawns(bd, D, me()); } diceFx();
+    if (bd) { B.placePawns(bd, pawnState(), me()); } diceFx();
   }
   window.addEventListener('resize', function () { if (big) sizeBig(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && big && !sheet) closeBig(); });
@@ -404,7 +455,7 @@
     var h = noOffers ? '' : offresBanner();
     if (D.fin_tour) h += '<p class="banner">Dernier tour de table : la partie se termine quand chacun a joué le même nombre de tours.</p>';
     if (D.annuler) h += '<button class="undo" data-undo="' + D.annuler.id + '"><span aria-hidden="true">↶</span><span>Annuler : ' + esc(D.annuler.label) + '</span></button>';
-    h += '<section class="turn' + (D.tour === me() ? ' mine' : '') + '" aria-live="polite">' + panel() + ruleBox(RU.forState(D, me(), cases)) + '</section>';
+    h += '<section class="turn' + (D.tour === me() ? ' mine' : '') + '" aria-live="polite"><p class="walkmsg"><b>' + (D.tour === me() ? 'Ton pion avance…' : 'Le pion de ' + nm(D.tour) + ' avance…') + '</b><br><span class="muted">Regarde le plateau : il avance case par case.</span></p>' + (cardStop ? '<h2>Carte Chance</h2><p class="muted">' + (cardStop.j === me() ? 'Lis ta carte : ton pion avance ensuite.' : nm(cardStop.j) + ' lit sa carte Chance.') + '</p>' : panel()) + ruleBox(RU.forState(D, me(), cases)) + '</section>';
     var bf = (D.effets || []).filter(function (e) { return e.type === 'black_friday'; });
     if (bf.length) h += '<p class="banner">Black Friday : les frais de ' + bf.map(function (e) { return nm(e.j); }).join(', ') + ' sont doublés.</p>';
     return h;
@@ -438,13 +489,12 @@
     if (p) {
       var c = caseOf(p.case) || {};
       if (p.type === 'achat') {
-        var svc = c.kind === 'service', half = Math.floor(c.prix / 2);
-        if (p.j !== id) return '<h2>' + nm(p.j) + ' est sur ' + esc(c.nom) + '</h2><p>' + (svc ? 'Achète-t-il pour ' + c.prix + ' $ ?' : 'L’achète-t-il ? Avec une question : juste ' + half + ' $, faux ' + c.prix + ' $.') + '</p>';
+        var half = Math.floor(c.prix / 2);
+        if (p.j !== id) return '<h2>' + nm(p.j) + ' est sur ' + esc(c.nom) + '</h2><p>L’achète-t-il ? Avec une question : juste ' + half + ' $, faux ' + c.prix + ' $.</p>';
         var codes = D.moi.cartes;
         var liq = codes.some(function (k) { return k.kind === 'liquidation'; }), rem = codes.some(function (k) { return k.kind === 'remise'; });
-        return '<h2>' + esc(c.nom) + ' est libre</h2><div class="tcard-buy">' + titleCard({ nom: c.nom, couleur: c.couleur, type: c.kind === 'service' ? 'service' : 'entreprise', groupe: c.groupe, prix: c.prix, frais: c.frais, frais_base: c.frais, hypotheque: c.hypo || Math.round(c.prix / 2), logo: c.logo, bareme: '50,100,150,200,250' }, true) + '</div>' +
-          (svc ? '<button class="btn y w" data-act="acheter"' + (my.argent < c.prix ? ' disabled' : '') + '>Acheter pour ' + c.prix + ' $</button>' :
-            '<div class="buyq"><p>Pour l’acheter, réponds à une question :</p><ul><li>juste : moitié prix, <b>' + half + ' $</b></li><li>faux : prix plein, <b>' + c.prix + ' $</b></li></ul>' + (my.argent < c.prix && my.argent >= half ? '<p class="muted">Attention : tu as ' + my.argent + ' $. Si tu te trompes, tu auras une dette.</p>' : '') + '<button class="btn y w" data-act="acheter"' + (my.argent < half ? ' disabled' : '') + '>J’achète : Carte Question</button></div>') +
+        return '<h2>' + esc(c.nom) + ' est libre</h2><div class="tcard-buy">' + titleCard({ nom: c.nom, couleur: c.couleur, type: c.kind === 'service' ? 'service' : 'entreprise', groupe: c.groupe, prix: c.prix, frais: c.frais, frais_base: c.frais, hypotheque: c.hypo || Math.round(c.prix / 2), logo: c.logo, flou: c.flou, flou_nom: c.flou_nom, bareme: '50,100,150,200,250' }, true) + '</div>' +
+          ('<div class="buyq"><p>Pour l’acheter, réponds à une question :</p><ul><li>juste : moitié prix, <b>' + half + ' $</b></li><li>faux : prix plein, <b>' + c.prix + ' $</b></li></ul>' + (my.argent < c.prix && my.argent >= half ? '<p class="muted">Attention : tu as ' + my.argent + ' $. Si tu te trompes, tu auras une dette.</p>' : '') + '<button class="btn y w" data-act="acheter"' + (my.argent < half ? ' disabled' : '') + '>J’achète : Carte Question</button></div>') +
           (liq ? '<button class="btn q w" data-act="acheter" data-a=\'{"code":"liquidation"}\'>Liquidation de stock : ' + Math.ceil(c.prix / 2) + ' $</button>' : '') +
           (rem ? '<button class="btn q w" data-act="acheter" data-a=\'{"code":"remise"}\'>Remise fournisseur : ' + Math.max(0, c.prix - 100) + ' $</button>' : '') +
           '<button class="btn w" data-act="passer">Ne pas acheter (enchères, sans question)</button>';
@@ -458,13 +508,8 @@
           '<div class="row" style="margin-top:8px">' + [10, 50, 100].map(function (k) { return '<button class="btn sm" data-bidplus="' + k + '">+' + k + '</button>'; }).join('') + '</div>';
       }
       if (p.type === 'proprio') {
-        if (p.owner === id) return '<h2>' + nm(p.j) + ' est chez toi (' + esc(c.nom) + ')</h2><p>Réponds à sa place pour encaisser ' + p.frais + ' $ ! Si tu te trompes, tu lui verses 100 $.</p><button class="btn y w" data-act="je_reponds" style="min-height:64px;font-size:18px">Je réponds à sa place · ' + until(p.fin) + '</button>';
-        if (p.j === id) {
-          var ks = D.moi.cartes.filter(function (k) { return ['promo', 'heures', 'hotline'].indexOf(k.kind) >= 0; });
-          var used = p.codes || {};
-          return '<h2>Carte Question dans ' + until(p.fin) + ' s</h2><p>Tu es chez ' + nm(p.owner) + ' (' + esc(c.nom) + ') : frais de ' + p.frais + ' $ si tu te trompes.</p>' +
-            ks.map(function (k) { return used[k.kind] ? '<p class="pill">« ' + esc(k.titre) + ' » activée</p>' : (k.kind === 'hotline' ? '<button class="btn q w" data-sheet="hotline">Activer « ' + esc(k.titre) + ' »</button>' : '<button class="btn q w" data-act="code" data-a=\'{"kind":"' + k.kind + '"}\'>Activer « ' + esc(k.titre) + ' »</button>'); }).join('');
-        }
+        if (p.owner === id && !p.claim) return proprioHtml(p, c);
+        if (p.j === id && !p.claim) return visiteurHtml(p, c);
         return '<h2>' + nm(p.j) + ' est chez ' + nm(p.owner) + '</h2><p>Carte Question dans ' + until(p.fin) + ' s.</p>';
       }
       if (p.type === 'question') return questionPanel(p);
@@ -500,6 +545,24 @@
     return '<div class="banner warn"><b>Dette : ' + (-my.argent) + ' $.</b> Hypothèque des entreprises ou vends des titres (onglet Mes titres). Si tu ne peux pas, déclare faillite : tes titres reviennent à la banque.<div class="row" style="margin-top:8px"><button class="btn sm" data-tab="titres">Mes titres</button><button class="btn ko sm" data-confirm="Déclarer faillite et quitter la partie ?" data-act="faillite">Faillite</button></div></div>';
   }
 
+  /** 1.13.0 (alpEDIA 0.11.2) · Le propriétaire peut répondre à la place du visiteur : juste, il encaisse ; faux, il verse la moitié des frais. */
+  function proprioHtml(p, c) {
+    var half = Math.round(p.frais / 2);
+    return '<h2>' + nm(p.j) + ' est chez toi (' + esc(c.nom) + ')</h2><p>Tu peux répondre à sa place à la Carte Question.</p>' +
+      '<ul class="pstakes"><li class="ok">Juste : ' + nm(p.j) + ' te paie <b>' + p.frais + ' $</b>.</li><li class="ko">Faux : tu lui verses <b>' + half + ' $</b> (la moitié).</li></ul>' +
+      '<p class="muted" style="margin:0 0 8px">Sinon, c’est ' + nm(p.j) + ' qui répond : s’il se trompe, il te paie ' + p.frais + ' $.</p>' +
+      '<button class="btn y w" data-act="je_reponds" style="min-height:64px;font-size:18px">Je réponds à sa place · ' + until(p.fin) + '</button>';
+  }
+  /** 1.13.0 (alpEDIA 0.11.2) · Le visiteur sait d'abord chez qui il est arrivé, avant la Carte Question. */
+  function visiteurHtml(p, c) {
+    var o = P(p.owner), ks = D.moi.cartes.filter(function (k) { return ['promo', 'heures', 'hotline'].indexOf(k.kind) >= 0; }), used = p.codes || {};
+    return '<div class="chez"><span class="ini" style="background:' + o.couleur + '">' + esc(String(o.prenom || '?').charAt(0).toUpperCase()) + '</span><div><small>' + esc(c.nom) + '</small><h2>Tu es chez ' + esc(o.prenom) + ' !</h2></div></div>' +
+      '<p>Cette entreprise appartient à <b>' + esc(o.prenom) + '</b>. Une Carte Question arrive dans ' + until(p.fin) + ' s.</p>' +
+      '<ul class="pstakes"><li class="ok">Juste : tu ne paies rien.</li><li class="ko">Faux : tu paies <b>' + p.frais + ' $</b> à ' + esc(o.prenom) + '.</li></ul>' +
+      '<p class="muted" style="margin:0 0 8px">' + esc(o.prenom) + ' peut aussi répondre à ta place : s’il répond juste, tu lui paies ' + p.frais + ' $ ; s’il se trompe, il te verse ' + Math.round(p.frais / 2) + ' $.</p>' +
+      ks.map(function (k) { return used[k.kind] ? '<p class="pill">« ' + esc(k.titre) + ' » activée</p>' : (k.kind === 'hotline' ? '<button class="btn q w" data-sheet="hotline">Activer « ' + esc(k.titre) + ' »</button>' : '<button class="btn q w" data-act="code" data-a=\'{"kind":"' + k.kind + '"}\'>Activer « ' + esc(k.titre) + ' »</button>'); }).join('');
+  }
+
   function questionPanel(p) {
     var id = me(), duel = p.duel && p.duel.length;
     var who = duel ? 'Duel : ' + p.duel.map(nm).join(' contre ') : nm(p.qui) + ' répond' + (p.ctx && p.ctx.k === 'achat' ? ' · achat de ' + esc(p.ctx.nom) + ' (juste ' + Math.floor(p.ctx.prix / 2) + ' $, faux ' + p.ctx.prix + ' $)' : '');
@@ -508,7 +571,7 @@
       return '<h2>Vote en cours</h2><p>' + (p.nvotes || 0) + ' vote(s) · fin dans ' + until(p.fin) + ' s</p>';
     }
     var mineQ = p.qui === id || (duel && p.duel.indexOf(id) >= 0) || p.aide === id;
-    return '<h2>' + who + '</h2><p>' + esc(p.q.contenu && isLabel(p.q.texte) ? String(p.q.contenu).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) + '…' : p.q.texte) + '</p>' + (mineQ ? '<button class="btn q w" data-sheet="q">Ouvrir la question</button>' : '<p class="muted">Chrono : ' + until(p.fin) + ' s</p>');
+    return '<h2>' + who + '</h2><p>' + esc(p.q.contenu && isLabel(p.q.texte) ? String(p.q.contenu).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) + '…' : p.q.texte) + '</p>' + (mineQ ? '<button class="btn q w" data-sheet="q">Ouvrir la question</button>' : '<p class="muted">Chrono : ' + until(p.fin) + ' s</p>' + (watchable(p) ? '<button class="btn q w" data-spect="1">' + (spPick[p.tid] && spPick[p.tid].done ? 'Voir ma réponse d’entraînement' : 'Voir la question et t’entraîner') + '</button>' : ''));
   }
 
   /* ---------------- Onglets ---------------- */
@@ -557,7 +620,7 @@
     }
     var lg = titleLogo(t);
     return '<article class="title-card"><div class="top" style="background:' + esc(col) + ';color:' + ink(col) + '"><small>' + (svc ? 'Service complémentaire' : 'Titre de propriété' + (t.groupe ? ' · ' + esc(t.groupe) : '')) + '</small><b>' + esc(t.nom) + '</b>' + prog + '</div>' +
-      (lg ? '<div class="tlogo' + (svc ? ' svc' : '') + '"><img src="' + esc(lg) + '" alt=""></div>' : '') +
+      (t.flou ? '<div class="tlogo"><b aria-hidden="true" style="filter:blur(4px);font:900 20px/1.1 var(--disp)">' + esc(t.flou_nom || '') + '</b></div>' : lg ? '<div class="tlogo' + (svc ? ' svc' : '') + '"><img src="' + esc(lg) + '" alt=""></div>' : '') +
       '<div class="rows">' + rows + '</div>' + (state ? '<div style="padding:0 16px 10px">' + state + '</div>' : '') +
       (view ? '' : '<div class="acts">' + (!svc ? (t.hypothequee ? '<button class="btn sm" data-act="lever" data-a=\'{"titre":' + t.id + '}\'>Lever (' + (t.hypotheque + 50) + ' $)</button>' : '<button class="btn sm" data-act="hypothequer" data-a=\'{"titre":' + t.id + '}\'>Hypothéquer (+' + t.hypotheque + ' $)</button>') : '') +
       '<button class="btn sm" data-sheet="offre" data-titre="' + t.id + '">Proposer à un joueur</button></div>') + '</article>';
@@ -588,8 +651,23 @@
     }).join('') + '</div>' + (D.statut !== 'fin' && !(P(me()) || {}).elim ? '<button class="btn w" style="margin-top:16px" data-go="quitter">Quitter la partie</button>' : '');
   }
 
+  /** 1.13.0 (alpEDIA 0.11.4) · Tout le journal de la partie, avec l'heure, du plus récent au plus ancien. */
+  var JR = { rows: null, plus: false, top: 0, busy: false };
+  function hhmm(t) { var d = new Date((t - offset) * 1000); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+  function loadJournal(avant) {
+    if (JR.busy) return; JR.busy = true;
+    api('journal', { jeton: S.jeton, avant: avant || 0 }).then(function (r) {
+      JR.busy = false;
+      JR.rows = avant ? (JR.rows || []).concat(r.lignes) : r.lignes; JR.plus = r.plus; JR.top = D && D.log && D.log[0] ? D.log[0][0] + '|' + D.log[0][1] : '';
+      if (tab === 'journal') { sig = ''; render(); }
+    }).catch(function () { JR.busy = false; });
+  }
   function journalView() {
-    return '<ul class="logl card">' + (D.log || []).map(function (l) { return '<li>' + esc(l[1]) + '</li>'; }).join('') + '</ul>';
+    var top = D.log && D.log[0] ? D.log[0][0] + '|' + D.log[0][1] : '';
+    if (!JR.rows || JR.top !== top) loadJournal(0);
+    var rows = JR.rows ? JR.rows.map(function (l) { return [l.t, l.texte]; }) : (D.log || []);
+    return '<ul class="logl card">' + rows.map(function (l) { return '<li><time>' + hhmm(l[0]) + '</time>' + esc(l[1]) + '</li>'; }).join('') + '</ul>' +
+      (JR.rows && JR.plus ? '<button class="btn w" style="margin-top:10px" data-jplus="' + JR.rows[JR.rows.length - 1].id + '">Lignes plus anciennes</button>' : '');
   }
 
   /* ---------------- Fenêtres ---------------- */
@@ -628,37 +706,209 @@
     if (cls !== 'q') swipeClose(m.querySelector('.sheet'), function () { if (sheet !== m) return; if (/^corr/.test(m.getAttribute('data-k') || '')) seen(); else hideSheet(); });
     var f = m.querySelector('button:not(.sx), input'); if (f) f.focus({ preventScroll: true });
   }
-  function closeSheet() { if (sheet) sheet.remove(); sheet = null; }
+  function closeSheet() {
+    var wasChance = sheet && sheet.getAttribute('data-k') === 'chance';
+    if (sheet) sheet.remove(); sheet = null;
+    // Carte Chance lue : le pion part vers la case de la carte.
+    if (wasChance && cardStop) { cardStop = null; setTimeout(function () { if (D) { sig = ''; render(); } }, 30); }
+  }
 
-  /** Fenêtres automatiques : question à laquelle je réponds, vote, carte Chance, verdict. */
-  var modalT = null;
+  /*
+   * 1.13.0 (alpEDIA 0.11.3) · Carte Chance qui déplace le pion : le pion s'arrête d'abord sur la case Chance,
+   * la carte s'affiche, puis le pion avance jusqu'à sa case (achat, Carte Question, propriétaire…).
+   */
+  var cardStop = null, chanceSeen = 0;
+  function chanceOf(ev) { return !ev ? null : ev.type === 'chance' ? ev : (ev.avant && ev.avant.type === 'chance' ? ev.avant : null); }
+  function pawnState() {
+    if (!D) return D;
+    var fc = chanceOf(D.dernier);
+    if (fc && fc.de != null && fc.n !== chanceSeen && seenEvt !== -1 && fc.n > seenEvt) {
+      chanceSeen = fc.n;
+      var pj = P(fc.j);
+      if (pj && pj.pos !== fc.de && D.now - fc.t < 20) {
+        cardStop = { j: fc.j, de: fc.de, n: fc.n, until: Date.now() + (fc.j === me() ? 40000 : 12000) };
+        var cs = cardStop;
+        // Sans réponse, le pion part tout seul (40 s pour celui qui a tiré la carte, 12 s pour les autres).
+        setTimeout(function () { if (cardStop === cs) releaseCard(); }, cs.until - Date.now() + 50);
+      }
+    }
+    if (cardStop && Date.now() > cardStop.until) cardStop = null;
+    if (!cardStop) return D;
+    return Object.assign({}, D, { joueurs: D.joueurs.map(function (j) { return j.id === cardStop.j ? Object.assign({}, j, { pos: cardStop.de }) : j; }) });
+  }
+  function releaseCard() {
+    if (!cardStop) return;
+    cardStop = null;
+    if (sheet && sheet.getAttribute('data-k') === 'chance') closeSheet();
+    setTimeout(function () { if (D) { sig = ''; render(); } }, 30);
+  }
+  function chanceSheet(ev) {
+    var moves = cardStop && cardStop.j === ev.j;
+    openSheet('<div class="chance"><p style="margin:0;font-weight:700;letter-spacing:.1em;font-size:12px">CARTE CHANCE · ' + nm(ev.j) + '</p><h2>' + esc(ev.titre) + '</h2><p>' + esc(ev.texte) + '</p>' + (ev.garde ? '<p><b>Carte à garder : elle est dans l’onglet Cartes.</b></p>' : '') + '</div>' + ruleBox(ev.garde ? ['codes'] : ['chance']) +
+      '<button class="btn y w" style="margin-top:12px" data-close>' + (moves ? (ev.j === me() ? 'OK, j’avance' : 'OK') : 'OK') + '</button>');
+    sheet.setAttribute('data-k', 'chance');
+  }
+
+  /** Fenêtres automatiques : correction, question à laquelle je réponds, vote, carte Chance, propriétaire, entraînement. */
+  var modalT = null, arriveSeen = '', propSeen = '', chanceShown = 0;
+  function wait() { clearTimeout(modalT); modalT = setTimeout(function () { if (D) modals(); }, 400); }
+  window.addEventListener('elp-idle', function () { if (D) { sig = ''; render(); } });
   function modals() {
     var p = D.p, id = me();
+    if (seenEvt === -1) seenEvt = D.dernier ? D.dernier.n : 0; // évènements d'avant l'ouverture de l'appli : pas montrés
+    // 1.13.0 (alpEDIA 0.11.2) · Le propriétaire est prévenu dès le lancer : un concurrent arrive chez lui.
+    if (p && p.type === 'proprio' && p.owner === id && !p.claim && arriveSeen !== p.case + '|' + p.fin) {
+      arriveSeen = p.case + '|' + p.fin;
+      toast(P(p.j).prenom + ' arrive chez toi (' + ((caseOf(p.case) || {}).nom || '') + ') ! Tiens-toi prêt à répondre à sa place.');
+      try { if (navigator.vibrate) navigator.vibrate([60, 60, 60]); } catch (e) {}
+    }
     // Correction de la dernière question : sur tous les téléphones, avant tout le reste.
     var c = D.corr;
     var urgent = p && p.type === 'question' && p.phase === 'repondre' && (p.qui === id || (p.duel && p.duel.indexOf(id) >= 0 && !(p.reps || {})[id]));
-    if (urgent && sheet && /^corr/.test(sheet.getAttribute('data-k') || '')) closeSheet();
+    var k = sheet ? sheet.getAttribute('data-k') || '' : '';
+    if (urgent && sheet && /^(corr|qlate|qs)/.test(k)) closeSheet();
     if (!urgent && c && c.fin > now() && (c.vus || []).indexOf(id) < 0 && corrDone !== c.n) {
-      if (!(sheet && sheet.getAttribute('data-k') === 'corr' + c.n)) corrSheet(c);
+      // 1.13.0 (alpEDIA 0.11.6) · Pas encore répondu pour t'entraîner ? Tu peux encore le faire avant de voir la correction.
+      if (spectOf(c) && !(spPick[c.tid] && spPick[c.tid].done) && lateSkip !== c.n) { if (k !== 'qlate' + c.n) lateSheet(c); return; }
+      if (k !== 'corr' + c.n) corrSheet(c);
       return;
     }
-    if (sheet && /^corr/.test(sheet.getAttribute('data-k') || '') && !(c && c.fin > now())) closeSheet();
+    if (/^qlate/.test(k)) return; // Il s'entraîne encore : la correction viendra après son choix.
+    if (sheet && /^corr/.test(k) && !(c && c.fin > now()) && sheet.getAttribute('data-late') !== '1') closeSheet();
+    // 1.13.0 (alpEDIA 0.10.2) · Les dés roulent ou le pion avance : la case, la question, la carte attendent.
+    if (B.busy && B.busy()) { wait(); return; }
+    // 1.13.0 (alpEDIA 0.11.3) · La carte Chance d'abord (avant la question ou l'achat qu'elle amène).
+    var fc = chanceOf(D.dernier);
+    if (fc && fc.n !== chanceShown && fc.n > seenEvt) { chanceShown = fc.n; chanceSheet(fc); return; }
+    if (k === 'chance' && cardStop) return;
+    if (cardStop) return;
     var auto = p && p.type === 'question' && (
       (p.phase === 'repondre' && (p.qui === id || (p.duel && p.duel.indexOf(id) >= 0 && !(p.reps || {})[id]) || p.aide === id)) ||
       (p.phase === 'vote' && (p.votants || []).indexOf(id) >= 0 && !p.voted));
-    if (auto && qHidden === qKey(p)) { if (sheet && sheet.getAttribute('data-k') === 'q') closeSheet(); return; }
+    if (auto && qHidden === qKey(p)) { if (k === 'q') closeSheet(); return; }
     if (auto) { questionSheet(); return; }
-    if (sheet && sheet.getAttribute('data-k') === 'q') closeSheet();
-    // Les dés roulent encore : la carte Chance, l'achat… s'ouvrent quand ils sont posés.
-    if (document.body.classList.contains('elp-rolling')) { clearTimeout(modalT); modalT = setTimeout(function () { if (D) modals(); }, 400); return; }
-    var ev = D.dernier;
-    if (ev && ev.n !== seenEvt) {
-      var first = seenEvt === -1; seenEvt = ev.n;
-      if (first) return;
-      if (ev.type === 'chance') {
-        openSheet('<div class="chance"><p style="margin:0;font-weight:700;letter-spacing:.1em;font-size:12px">CARTE CHANCE · ' + nm(ev.j) + '</p><h2>' + esc(ev.titre) + '</h2><p>' + esc(ev.texte) + '</p>' + (ev.garde ? '<p><b>Carte à garder : elle est dans l’onglet Cartes.</b></p>' : '') + '</div>' + ruleBox(ev.garde ? ['codes'] : ['chance']) + '<button class="btn y w" style="margin-top:12px" data-close>OK</button>');
+    if (k === 'q') closeSheet();
+    // 1.13.0 (alpEDIA 0.11.2) · Fenêtre du propriétaire (répondre à la place du visiteur) et « Tu es chez … ! » pour le visiteur.
+    if (p && p.type === 'proprio' && !p.claim && (p.owner === id || p.j === id)) {
+      var pk = (p.owner === id ? 'o' : 'v') + p.case + '|' + p.fin;
+      if (propSeen !== pk) {
+        propSeen = pk;
+        var pc = caseOf(p.case) || {};
+        openSheet((p.owner === id ? proprioHtml(p, pc) + '<button class="btn w" style="margin-top:8px" data-close>Laisser répondre ' + nm(p.j) + '</button>' : visiteurHtml(p, pc) + '<button class="btn y w" data-close>OK</button>'));
+        sheet.setAttribute('data-k', 'proprio');
       }
+      return;
     }
+    if (k === 'proprio') closeSheet();
+    // 1.13.0 (alpEDIA 0.11.1) · Les autres joueurs voient la question et ses propositions, et peuvent s'entraîner.
+    if (watchable(p) && spSeen !== p.tid) { spSeen = p.tid; spectSheet(); return; }
+    if (k === 'qs' && (!watchable(p) || +sheet.getAttribute('data-tid') !== p.tid)) closeSheet();
+  }
+
+  /* ---------- 1.13.0 (alpEDIA 0.11.3) · Calculatrice sur les questions avec des nombres ---------- */
+  function hasNumbers(q) { return /\d/.test([q.texte, String(q.contenu || '').replace(/<[^>]+>/g, ' ')].concat((q.choix || []).map(function (c) { return c.texte; })).join(' ')); }
+  function calcHtml(q) {
+    if (!q || !hasNumbers(q)) return '';
+    var keys = ['C', '(', ')', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '0', '.', '⌫', '='];
+    return '<div class="calcw"><button type="button" class="btn sm calcbtn" data-calc-open="1" aria-expanded="false">Calculatrice</button>' +
+      '<div class="calc" hidden><output class="calc-d" aria-live="polite">0</output><div class="calc-k">' +
+      keys.map(function (k) { return '<button type="button" data-calc="' + k + '" class="' + ('÷×−+='.indexOf(k) >= 0 ? 'op' : (k === 'C' || k === '⌫' ? 'fn' : '')) + '"' + (k === '⌫' ? ' aria-label="Effacer"' : '') + '>' + k + '</button>'; }).join('') + '</div></div></div>';
+  }
+  /** Calcul sans eval : nombres, + − × ÷, parenthèses, moins devant un nombre. */
+  function calcEval(str) {
+    var t = String(str).replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/'/g, '').replace(/,/g, '.'), i = 0;
+    function sp() { while (t[i] === ' ') i++; }
+    function num() {
+      sp(); var m = /^\d*\.?\d+(e[+-]?\d+)?/i.exec(t.slice(i)) || /^\d+\.?/.exec(t.slice(i));
+      if (!m) throw 0; i += m[0].length; return parseFloat(m[0]);
+    }
+    function fac() {
+      sp(); if (t[i] === '-') { i++; return -fac(); } if (t[i] === '+') { i++; return fac(); }
+      if (t[i] === '(') { i++; var v = add(); sp(); if (t[i] === ')') i++; return v; }
+      return num();
+    }
+    function mul() { var v = fac(); for (;;) { sp(); if (t[i] === '*') { i++; v *= fac(); } else if (t[i] === '/') { i++; v /= fac(); } else return v; } }
+    function add() { var v = mul(); for (;;) { sp(); if (t[i] === '+') { i++; v += mul(); } else if (t[i] === '-') { i++; v -= mul(); } else return v; } }
+    var v = add(); sp(); if (i < t.length || !isFinite(v)) throw 0;
+    return v;
+  }
+  function calcFmt(v) {
+    var r = Math.round(v * 1e6) / 1e6, sgn = r < 0 ? '-' : '', a = Math.abs(r).toString().split('.');
+    return sgn + a[0].replace(/\B(?=(\d{3})+(?!\d))/g, '’') + (a[1] ? '.' + a[1] : '');
+  }
+  function calcKey(btn) {
+    var box = btn.closest('.calc'), d = box.querySelector('.calc-d'), k = btn.getAttribute('data-calc'), cur = box.getAttribute('data-x') || '';
+    if (box.getAttribute('data-done') && /[0-9.(]/.test(k)) cur = '';
+    box.removeAttribute('data-done');
+    if (k === 'C') cur = '';
+    else if (k === '⌫') cur = cur.slice(0, -1);
+    else if (k === '=') {
+      try { var v = calcEval(cur); cur = String(Math.round(v * 1e6) / 1e6); box.setAttribute('data-x', cur); box.setAttribute('data-done', '1'); d.textContent = calcFmt(v); return; }
+      catch (e) { d.textContent = 'Erreur'; box.setAttribute('data-x', ''); return; }
+    } else cur += k;
+    box.setAttribute('data-x', cur);
+    d.textContent = cur ? cur.replace(/(\d)(?=(\d{3})+(?!\d))/g, '$1’') : '0';
+  }
+
+  /* ---------- 1.13.0 (alpEDIA 0.11.1, 0.11.6) · Question vue par tous les joueurs, entraînement sans enjeu ---------- */
+  var spSeen = 0, spPick = {}, lateSkip = null;
+  function vChoice(c, cls, tag) {
+    return '<div class="choice ' + cls + (tag ? ' mine' : '') + '"><b>' + esc(c.lettre) + '</b><span>' + esc(c.texte) + (tag ? '<small class="tarep">' + esc(tag) + '</small>' : '') + '</span>' +
+      (cls ? '<span class="vmark" aria-label="' + (cls === 'good' ? 'Juste' : 'Faux') + '">' + (cls === 'good' ? '✓' : '✗') + '</span>' : '') + '</div>';
+  }
+  function watchable(p) {
+    var id = me();
+    return !!(p && p.type === 'question' && p.phase === 'repondre' && p.qcm && (p.q.choix || []).length && p.q.type !== 'ordering' &&
+      p.qui !== id && p.aide !== id && !(p.duel && p.duel.indexOf(id) >= 0) && !(P(id) || {}).elim);
+  }
+  /** Correction d'une question à choix qu'un autre joueur a reçue. */
+  function spectOf(c) { var id = me(); return c && c.j !== id && (c.duel || []).indexOf(id) < 0 && c.qcm && (c.choix || []).length && !(P(id) || {}).elim; }
+  /** Score d'entraînement de ce téléphone pour cette partie : { ok, n, vu: { tid: 1 } }. */
+  function practKey() { return 'elp_entr_' + (D && D.partie ? D.partie.code : '') + '_' + (S.jeton || '').slice(0, 8); }
+  function pract() { try { return JSON.parse(localStorage.getItem(practKey()) || 'null') || { ok: 0, n: 0, vu: {} }; } catch (e) { return { ok: 0, n: 0, vu: {} }; } }
+  function spectSheet() {
+    var p = D.p, q = p.q, pick = spPick[p.tid], multi = q.nb_bonnes > 1, done = pick && pick.done;
+    var who = p.duel && p.duel.length ? 'Duel : ' + p.duel.map(nm).join(' contre ') : nm(p.qui) + ' répond';
+    var h = '<div class="qhead"><h2>' + who + '</h2>' + until(p.fin) + '</div>' +
+      (p.ctx && p.ctx.k === 'loyer' && p.ctx.visiteur === me() && p.qui === p.ctx.owner ? '<p class="banner warn">' + nm(p.qui) + ' répond à ta place ! Juste : tu lui paies ' + p.ctx.frais + ' $. Faux : il te verse ' + Math.round(p.ctx.frais / 2) + ' $.</p>' : '') +
+      '<p class="banner">Toi aussi, réponds pour t’entraîner : ça ne compte pas dans la partie. La correction arrive quand ' + (p.duel && p.duel.length ? 'le duel est fini' : nm(p.qui) + ' a répondu') + '.</p>';
+    if (q.repere || q.theme) h += '<p class="muted" style="margin:0 0 6px">' + esc([q.repere, q.theme].filter(Boolean).join(' · ')) + '</p>';
+    h += statement(q) + '<div class="choices">' + q.choix.map(function (c) {
+      var on = pick && pick.l.indexOf(c.lettre) >= 0;
+      return '<button class="choice' + (on ? ' sel' : '') + '" data-pchoice="' + esc(c.lettre) + '"' + (done ? ' disabled' : '') + '><b>' + esc(c.lettre) + '</b>' + esc(c.texte) + '</button>';
+    }).join('') + '</div>';
+    if (multi && !done) h += '<p class="muted">' + q.nb_bonnes + ' bonnes réponses : touche-les puis valide.</p><button class="btn q w" data-pvalidate="1" style="margin-top:8px">Valider</button>';
+    if (done) h += '<p class="banner" style="margin-top:10px">Ta réponse est notée. Attends la correction.</p>';
+    h += calcHtml(q);
+    var sc = pract();
+    if (sc.n) h += '<p class="muted" style="margin:8px 0 0">Ton entraînement dans cette partie : ' + sc.ok + ' sur ' + sc.n + '</p>';
+    openSheet(h + ruleBox(['entrainement']) + '<button class="btn w" style="margin-top:12px" data-close>Fermer</button>');
+    sheet.setAttribute('data-k', 'qs'); sheet.setAttribute('data-tid', p.tid);
+  }
+  /**
+   * 1.13.0 (alpEDIA 0.11.6) · Le joueur a répondu, mais toi pas encore : tu peux encore t'entraîner.
+   * Tu vois seulement si sa réponse était juste ou fausse ; la correction vient après ton choix (ou si tu passes).
+   */
+  var lateC = null;
+  function lateSheet(c) {
+    lateC = c;
+    var pk = spPick[c.tid] || { l: [], done: false }, multi = (c.bonnes || []).length > 1;
+    var who = c.duel && c.duel.length > 1 ? (c.juste ? 'Duel : ' + nm(c.j) + ' a gagné.' : 'Duel : personne n’a juste.') : (c.juste ? nm(c.j) + ' a répondu juste.' : nm(c.j) + ' s’est trompé.');
+    var h = '<div class="qhead"><h2>À toi de t’entraîner</h2></div>' +
+      '<p class="banner ' + (c.juste ? 'okb' : 'kob') + '">' + who + ' Et toi ? Choisis ta réponse, puis tu verras la correction. Ça ne compte pas dans la partie.</p>';
+    if (c.repere || c.theme) h += '<p class="muted" style="margin:0 0 6px">' + esc([c.repere, c.theme].filter(Boolean).join(' · ')) + '</p>';
+    h += statement(c) + '<div class="choices">' + c.choix.map(function (x) {
+      return '<button class="choice' + (pk.l.indexOf(x.lettre) >= 0 ? ' sel' : '') + '" data-lchoice="' + esc(x.lettre) + '"><b>' + esc(x.lettre) + '</b>' + esc(x.texte) + '</button>';
+    }).join('') + '</div>';
+    if (multi) h += '<p class="muted">' + c.bonnes.length + ' bonnes réponses : touche-les puis valide.</p><button class="btn q w" data-lvalidate="1" style="margin-top:8px">Valider</button>';
+    h += calcHtml(c) + '<button class="btn w" style="margin-top:12px" data-lskip="1">Voir la correction sans répondre</button>';
+    openSheet(h);
+    sheet.setAttribute('data-k', 'qlate' + c.n);
+  }
+  function lateDone() {
+    var c = lateC; if (!c) return;
+    lateSkip = c.n; closeSheet();
+    corrSheet(c, true);
   }
 
   var corrDone = null;
@@ -667,24 +917,43 @@
     corrDone = D.corr.n; closeSheet();
     api('act', { jeton: S.jeton, op: 'vu', a: {} }).then(function (d) { d.now = d.now || D.now; handle(d, true); }).catch(function () {});
   }
-  /** Correction pour tous : qui a répondu, propositions (bonnes en vert), réponse attendue, explication. */
-  function corrSheet(c) {
-    var id = me(), mine = c.j === id || (c.duel || []).indexOf(id) >= 0;
-    var who = c.duel && c.duel.length > 1 ? 'Duel : ' + (c.juste ? nm(c.j) + ' gagne' : 'personne n’a juste') : (mine ? (c.juste ? 'Juste !' : 'Faux') : nm(c.j) + (c.juste ? ' a répondu juste' : ' s’est trompé'));
-    var h = '<div class="verdict ' + (c.juste ? 'ok' : 'ko') + '"><p style="margin:0;font-size:12px;font-weight:700;letter-spacing:.1em">CORRECTION</p><h2>' + who + '</h2>' + (c.votes ? '<p style="margin:4px 0 0">Vote : ' + esc(c.votes) + '</p>' : '') + '</div>';
-    if (c.repere || c.theme) h += '<p class="muted" style="margin:12px 0 0">' + esc([c.repere, c.theme].filter(Boolean).join(' · ')) + '</p>';
-    h += '<div style="margin-top:8px">' + statement(c) + '</div>';
+  /**
+   * Correction pour tous. 1.13.0 (alpEDIA 0.10.3, 0.11.1) : dans la mise en page de la question.
+   * Juste : la question et la bonne réponse ; faux : toutes les propositions, la bonne en vert, la réponse choisie en rouge.
+   * Les autres joueurs voient aussi leur réponse d'entraînement et leur score.
+   */
+  function corrSheet(c, late) {
+    var id = me(), mine = c.j === id || (c.duel || []).indexOf(id) >= 0, good = c.bonnes || [], his = c.choisis || [];
+    var pk = spPick[c.tid], myPick = !mine && pk && pk.done ? pk.l : [];
+    var who = c.duel && c.duel.length > 1 ? 'Duel : ' + (c.juste ? nm(c.j) + ' gagne' : 'personne n’a juste') : (mine ? (c.juste ? 'Juste !' : 'Faux') : nm(c.j) + (c.juste ? ' : juste !' : ' : faux'));
+    var h = '<div class="qhead vhead ' + (c.juste ? 'ok' : 'ko') + '"><small>CORRECTION</small><h2>' + who + '</h2>' + (c.votes ? '<p style="margin:4px 0 0">Vote : ' + esc(c.votes) + '</p>' : '') + '</div>';
+    if (c.repere || c.theme) h += '<p class="muted" style="margin:0 0 6px">' + esc([c.repere, c.theme].filter(Boolean).join(' · ')) + '</p>';
+    h += statement(c);
     if (c.choix && c.choix.length) {
-      h += '<div class="clist">' + c.choix.map(function (x) {
-        var good = (c.bonnes || []).indexOf(x.lettre) >= 0, pick = (c.choisis || []).indexOf(x.lettre) >= 0;
-        return '<div class="cchoice' + (good ? ' good' : (pick ? ' bad' : '')) + '"><b>' + esc(x.lettre) + '</b><span>' + esc(x.texte) + '</span>' + (good ? '<em>Bonne réponse</em>' : (pick ? '<em>Choisie</em>' : '')) + '</div>';
-      }).join('') + '</div>';
+      if (c.juste && !myPick.length) {
+        h += '<p class="lab" style="margin:10px 0 6px">' + (good.length > 1 ? 'Les bonnes réponses' : 'La bonne réponse') + '</p><div class="choices">' + c.choix.filter(function (x) { return good.indexOf(x.lettre) >= 0; }).map(function (x) { return vChoice(x, 'good', ''); }).join('') + '</div>';
+      } else {
+        h += '<div class="choices">' + c.choix.map(function (x) {
+          var ok = good.indexOf(x.lettre) >= 0, hisW = !ok && his.indexOf(x.lettre) >= 0, meW = !ok && myPick.indexOf(x.lettre) >= 0, tags = [];
+          if (his.indexOf(x.lettre) >= 0) tags.push(mine ? 'Ta réponse' : 'Réponse de ' + P(c.j).prenom);
+          if (myPick.indexOf(x.lettre) >= 0) tags.push('Ta réponse');
+          return vChoice(x, ok ? 'good' : (hisW || meW ? 'bad' : ''), tags.join(' · '));
+        }).join('') + '</div>';
+        if (!his.length && !c.juste && !c.votes && (c.duel || []).length < 2) h += '<p class="muted" style="margin:8px 0 0">Pas de réponse avant la fin du chrono.</p>';
+      }
     }
-    if (c.reponse && c.reponse.length) h += '<div class="answer"><b>Réponse attendue</b>' + c.reponse.map(esc).join('<br>') + '</div>';
+    if (myPick.length) {
+      var okMe = myPick.length === good.length && myPick.every(function (l) { return good.indexOf(l) >= 0; }), sc = pract();
+      if (!sc.vu[c.tid]) { sc.vu[c.tid] = 1; sc.n++; if (okMe) sc.ok++; try { localStorage.setItem(practKey(), JSON.stringify(sc)); } catch (e) {} }
+      h += '<p class="banner ' + (okMe ? 'okb' : 'kob') + '" style="margin-top:10px"><b>' + (okMe ? 'Toi : juste !' : 'Toi : faux.') + '</b> Ton entraînement dans cette partie : ' + sc.ok + ' sur ' + sc.n + '</p>';
+    }
+    if (c.reponse && c.reponse.length && !(c.choix && c.choix.length)) h += '<div class="answer"><b>Réponse attendue</b>' + c.reponse.map(esc).join('<br>') + '</div>';
     if (c.explication) h += '<p class="expl">' + esc(c.explication) + '</p>';
-    h += '<p class="muted" style="text-align:center;margin:10px 0">Le jeu reprend dans <b data-until="' + c.fin + '">' + Math.max(0, Math.ceil(c.fin - now())) + '</b> s, ou dès que tout le monde a vu.</p>';
-    openSheet(h + '<button class="btn y w" data-vu="' + c.n + '">J’ai vu</button>');
+    var live = c.fin > now();
+    if (live) h += '<p class="muted" style="text-align:center;margin:10px 0">Le jeu reprend dans <b data-until="' + c.fin + '">' + Math.max(0, Math.ceil(c.fin - now())) + '</b> s, ou dès que tout le monde a vu.</p>';
+    openSheet(h + (live ? '<button class="btn y w" data-vu="' + c.n + '">J’ai vu</button>' : '<button class="btn y w" data-close>OK</button>'));
     sheet.setAttribute('data-k', 'corr' + c.n);
+    if (late) sheet.setAttribute('data-late', '1');
   }
 
   function verdictSheet(ev) {
@@ -726,6 +995,7 @@
     } else {
       h += '<p class="banner">Réponds <b>à voix haute</b>. Les autres joueurs voient ensuite la réponse attendue et votent.</p><button class="btn q w" data-act="repondu">J’ai répondu</button>';
     }
+    if (p.phase === 'repondre') h += calcHtml(q);
     if (p.phase === 'repondre' && p.qui === id && !duel && D.moi.cartes.some(function (k) { return k.kind === 'cross'; })) h += '<button class="btn w" style="margin-top:8px" data-act="code" data-a=\'{"kind":"cross"}\'>Cross-docking : une autre question</button>';
     h += ruleBox(RU.forState(D, id, cases));
     openSheet(h, 'q');
@@ -740,13 +1010,22 @@
     } else if (p.kind === 'case') {
       h += '<p>Choisis ta case d’arrivée :</p><div class="opts">' + p.options.map(function (o) { return '<button class="btn sm" data-act="choix" data-a=\'{"v":' + o + '}\'>' + esc(cases[o].nom) + '</button>'; }).join('') + '</div>';
     } else {
+      // 1.13.0 (alpEDIA 0.11.1) · Échange, rachat, prise : la carte de titre complète de chaque titre possible, et mes titres.
       var names = p.options_noms || {};
       if (p.e.k === 'echange') {
-        h += '<label for="v2"><b>Le titre que tu donnes</b></label><select id="v2">' + p.mine.map(function (o) { return '<option value="' + o + '">' + esc(names[o]) + '</option>'; }).join('') + '</select><p><b>Le titre que tu prends</b></p>';
+        h += '<p class="lab" style="margin:8px 0 4px">1. Le titre que tu donnes</p><input type="hidden" id="v2" value="' + (p.mine[0] || 0) + '"><div class="tmine">' + p.mine.map(function (o, k) {
+          var c = cases[caseIndexOfTitre(o)] || {};
+          return '<button type="button" data-donne="' + o + '"' + (k === 0 ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '><i style="background:' + (c.kind === 'service' ? '#8A8F98' : c.couleur) + '"></i>' + esc(c.nom || names[o]) + '<small>' + esc(c.kind === 'service' ? 'Service' : (c.groupe || '')) + ' · ' + (c.prix || 0) + ' $</small></button>';
+        }).join('') + '</div><p class="lab" style="margin:8px 0 4px">2. Le titre que tu prends</p>';
       } else {
         h += '<p>' + (p.e.k === 'fusion' ? 'Le titre que tu rachètes (au prix d’achat) :' : 'Le titre que tu prends :') + '</p>';
       }
-      h += '<div class="opts">' + p.options.map(function (o) { return '<button class="btn sm" data-titrechoix="' + o + '">' + esc(names[o]) + '</button>'; }).join('') + '</div>';
+      h += p.options.map(function (o) {
+        var i = caseIndexOfTitre(o), c = cases[i] || {}, pr = (D.props || {})[i] || {}, ow = pr.o ? P(pr.o) : null;
+        var card = titleCard({ nom: c.nom, couleur: c.couleur, type: c.kind === 'service' ? 'service' : 'entreprise', groupe: c.groupe, prix: c.prix, frais: c.frais, frais_base: c.frais, hypotheque: c.hypo || Math.round(c.prix / 2), logo: c.logo, flou: c.flou, flou_nom: c.flou_nom, bareme: '50,100,150,200,250', hypothequee: pr.h }, true);
+        var lab = p.e.k === 'fusion' ? 'Racheter pour ' + c.prix + ' $' : p.e.k === 'echange' ? 'Échanger contre ce titre' : 'Prendre ce titre';
+        return '<div class="topt">' + card + (ow ? '<p class="tinfo">À <b>' + esc(ow.prenom) + '</b>' + (pr.h ? ' · hypothéqué' : '') + '</p>' : '') + '<button class="btn y w" data-titrechoix="' + o + '">' + lab + '</button></div>';
+      }).join('');
     }
     openSheet(h + '<button class="btn w" style="margin-top:10px" data-close>Plus tard</button>');
   }
@@ -794,9 +1073,18 @@
     openSheet(h + ruleBox(RU.forCase(c), 'La règle') + '<button class="btn w" data-close>Fermer</button>');
   }
 
+  /** 1.13.0 (alpEDIA 0.11.5) · Langue des questions de ce joueur : question, propositions et correction. */
+  var LANGS = { fr: 'Français', de: 'Deutsch', it: 'Italiano' };
+  function langBox() {
+    var cur = (D.moi && D.moi.lang) || 'fr';
+    return '<div class="card" style="margin:0 0 12px"><p class="lab" style="margin:0 0 8px">Langue des questions · Sprache der Fragen · Lingua delle domande</p><div class="langs">' +
+      Object.keys(LANGS).map(function (l) { return '<button class="btn sm" data-lang="' + l + '" aria-pressed="' + (l === cur ? 'true' : 'false') + '" lang="' + l + '">' + LANGS[l] + '</button>'; }).join('') +
+      '</div><p class="muted" style="margin:8px 0 0;font-size:13px">Chaque joueur voit les questions dans sa langue, avec les mêmes lettres A, B, C, D.</p></div>';
+  }
   function reglesSheet() {
     var now = D && D.statut ? RU.forState(D, me(), cases) : ['but'];
- var h = '<button type="button" class="sx" data-close aria-label="Fermer les règles">×</button><h2>Les règles</h2><button class="btn q w" data-intro="0" style="margin-bottom:12px">Revoir la présentation en 6 étapes</button>';
+    var h = '<button type="button" class="sx" data-close aria-label="Fermer les règles">×</button><h2>Les règles</h2><button class="btn q w" data-intro="0" style="margin-bottom:12px">Revoir la présentation en 6 étapes</button>';
+    if (D && D.moi) h += langBox();
     h += '<div class="rule-now"><p class="lab">En ce moment</p>' + now.map(function (k) { return '<p><b>' + esc(RU.R[k][0]) + '.</b> ' + esc(RU.R[k][1]) + '</p>'; }).join('') + '</div>';
     h += '<p class="lab" style="margin-top:14px">Toutes les règles</p>' + Object.keys(RU.R).filter(function (k) { return now.indexOf(k) < 0; }).map(function (k) { return '<details class="rule"><summary>' + esc(RU.R[k][0]) + '</summary><p>' + esc(RU.R[k][1]) + '</p></details>'; }).join('');
     openSheet(h + '<button class="btn y w" style="margin-top:14px" data-close>Retour au jeu</button>');
@@ -850,6 +1138,28 @@
     var t = e.target.closest('button, a, [data-case]');
     if (!t) { if (e.target.classList.contains('modal')) { if (sheet && /^corr/.test(sheet.getAttribute('data-k') || '')) seen(); else hideSheet(); } return; }
     if (t.dataset.vu) { seen(); return; }
+    // 1.13.0 : calculatrice
+    if (t.dataset.calcOpen) { var cw = t.parentNode.querySelector('.calc'); cw.hidden = !cw.hidden; t.setAttribute('aria-expanded', cw.hidden ? 'false' : 'true'); return; }
+    if (t.dataset.calc) { calcKey(t); return; }
+    // 1.13.0 : entraînement des autres joueurs (sans effet sur la partie)
+    if (t.dataset.pchoice && D.p) {
+      var sp = spPick[D.p.tid] = spPick[D.p.tid] || { l: [], done: false }, pl = t.dataset.pchoice;
+      if (sp.done) return;
+      if (D.p.q.nb_bonnes > 1) { var pi = sp.l.indexOf(pl); if (pi >= 0) sp.l.splice(pi, 1); else sp.l.push(pl); t.classList.toggle('sel'); return; }
+      sp.l = [pl]; sp.done = true; spectSheet(); return;
+    }
+    if (t.dataset.pvalidate && D.p) { var sv = spPick[D.p.tid]; if (!sv || !sv.l.length) { toast('Touche au moins une proposition.'); return; } sv.done = true; spectSheet(); return; }
+    if (t.dataset.lchoice && lateC) {
+      var lp = spPick[lateC.tid] = spPick[lateC.tid] || { l: [], done: false }, ll = t.dataset.lchoice;
+      if ((lateC.bonnes || []).length > 1) { var li = lp.l.indexOf(ll); if (li >= 0) lp.l.splice(li, 1); else lp.l.push(ll); t.classList.toggle('sel'); return; }
+      lp.l = [ll]; lp.done = true; lateDone(); return;
+    }
+    if (t.dataset.lvalidate && lateC) { var lv = spPick[lateC.tid]; if (!lv || !lv.l.length) { toast('Touche au moins une proposition.'); return; } lv.done = true; lateDone(); return; }
+    if (t.dataset.lskip) { lateDone(); return; }
+    if (t.dataset.spect) { if (watchable(D.p)) spectSheet(); return; }
+    if (t.dataset.lang) { act('langue', { l: t.dataset.lang }); try { localStorage.setItem('elp_lang', t.dataset.lang); } catch (er) {} closeSheet(); toast(LANGS[t.dataset.lang] ? 'Questions en ' + LANGS[t.dataset.lang].toLowerCase() + '.' : 'OK'); return; }
+    if (t.dataset.jplus) { loadJournal(+t.dataset.jplus); return; }
+    if (t.dataset.donne) { document.querySelectorAll('[data-donne]').forEach(function (b) { b.classList.toggle('on', b === t); b.setAttribute('aria-pressed', b === t ? 'true' : 'false'); }); var vv = document.getElementById('v2'); if (vv) vv.value = t.dataset.donne; return; }
     if (t.dataset.introdone) { try { localStorage.setItem(introKey(), '1'); } catch (er) {} }
     if (t.dataset.intro !== undefined) { introSheet(+t.dataset.intro); return; }
     if (t.hasAttribute('data-close')) { hideSheet(); return; }
@@ -883,7 +1193,6 @@
     if (t.dataset.tab) { tab = t.dataset.tab; sig = ''; boardSig = ''; render(); window.scrollTo(0, 0); return; }
     if (t.dataset.big === '1') { openBig(); return; }
     if (t.dataset.big === '0') { closeBig(); return; }
-    if (t.dataset.zoom) { bigZoom = Math.max(1, Math.min(2.5, bigZoom + (+t.dataset.zoom) * 0.75)); sizeBig(); return; }
     if (t.dataset.pawn !== undefined && cases) { pawnSheet(+t.dataset.pawn); return; }
     if (t.dataset.case !== undefined && cases) { caseSheet(+t.dataset.case); return; }
     if (t.dataset.sheet === 'q') { qHidden = null; closeSheet(); questionSheet(); return; }

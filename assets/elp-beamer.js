@@ -126,7 +126,7 @@
   function zoomView(pl) {
     if (pl.fin) return '<div class="zoom"><div class="zpanel"><div class="box"><h3>Classement final</h3>' + ranking(pl, true) + '</div></div></div>';
     var h = '<div class="zoom"><div class="bw" data-board="' + pl.id + '" data-mode="beamer"></div><div class="zpanel">';
-    var p = pl.p, ev = pl.dernier, n = function (id) { return esc(P(pl, id).prenom); };
+    var p = pl.p, ev = pl.dernier && pl.dernier.avant && pl.dernier.avant.type === 'chance' ? pl.dernier.avant : pl.dernier, n = function (id) { return esc(P(pl, id).prenom); }; // 1.13.0 : carte Chance gardée dans « avant »
     if (pl.statut === 'attente') {
       h += introBox();
       h += '<div class="box"><h3>Rejoindre ce plateau</h3><p style="font-size:20px;margin:0">Code <span class="code" style="font-size:28px;font-family:var(--disp);font-weight:800;background:var(--jaune);color:var(--ink);padding:2px 12px;border-radius:8px">' + esc(pl.partie.code) + '</span></p><p class="muted">Scannez le QR code de la fiche, ou ouvrez ' + esc(C.app) + '</p></div>';

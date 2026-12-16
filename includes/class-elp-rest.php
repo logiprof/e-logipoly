@@ -16,7 +16,7 @@ class ELP_Rest {
 	}
 
 	public static function routes() {
-		foreach ( array( 'join', 'register', 'reclaim', 'state', 'act', 'salle', 'creer', 'quitter', 'annuler' ) as $r ) {
+		foreach ( array( 'join', 'register', 'reclaim', 'state', 'act', 'salle', 'creer', 'quitter', 'annuler', 'journal' ) as $r ) {
 			register_rest_route(
 				self::NS,
 				'/' . $r,
@@ -271,7 +271,7 @@ class ELP_Rest {
 						$e->finish_online( 'Plus personne dans la partie.' );
 					}
 				} elseif ( 'jeu' === $e->s['statut'] && empty( $e->s['j'][ (string) $id ]['elim'] ) ) {
-					$e->to_bot( $id, $j['prenom'] . ' a quitté la partie : l’ordinateur joue à sa place.' );
+					$e->to_bot( $id, $j['prenom'] . ' a quitté la partie.' );
 				}
 				return true;
 			}
@@ -338,6 +338,35 @@ class ELP_Rest {
 		$res['rev']     = ELP_DB::rev_url( (int) $p['id'] );
 		$res['annuler'] = self::undo_info( $p, (int) $j['id'], false );
 		return self::out( $res );
+	}
+
+	/**
+	 * 1.13.0 (alpEDIA 0.11.4) · Tout le journal du plateau (onglet Journal), du plus récent au plus ancien,
+	 * avec l'heure, par pages de 300 lignes (« avant » = id de la dernière ligne reçue).
+	 */
+	public static function r_journal( WP_REST_Request $req ) {
+		global $wpdb;
+		$m = self::me( $req, true );
+		if ( is_wp_error( $m ) ) {
+			return $m;
+		}
+		list( $p ) = $m;
+		$avant = (int) $req->get_param( 'avant' );
+		$t     = LP_DB::t( 'journal' );
+		$rows  = $avant
+			? $wpdb->get_results( $wpdb->prepare( "SELECT id, texte, created FROM $t WHERE partie_id = %d AND id < %d ORDER BY id DESC LIMIT 301", $p['id'], $avant ), ARRAY_A ) // phpcs:ignore
+			: $wpdb->get_results( $wpdb->prepare( "SELECT id, texte, created FROM $t WHERE partie_id = %d ORDER BY id DESC LIMIT 301", $p['id'] ), ARRAY_A ); // phpcs:ignore
+		$rows  = (array) $rows;
+		$more  = count( $rows ) > 300;
+		$out   = array();
+		foreach ( array_slice( $rows, 0, 300 ) as $r ) {
+			$out[] = array(
+				'id'    => (int) $r['id'],
+				't'     => strtotime( $r['created'] . ' UTC' ),
+				'texte' => $r['texte'],
+			);
+		}
+		return self::out( array( 'lignes' => $out, 'plus' => $more ) );
 	}
 
 	public static function r_act( WP_REST_Request $req ) {

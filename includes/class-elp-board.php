@@ -78,7 +78,9 @@ class ELP_Board {
 			return $cases;
 		}
 		$by = array();
-		foreach ( LP_DB::titles( true ) as $t ) {
+		// Vrais noms pour retrouver les cases ; affichage selon LogiPOLY › Titres (1.13.0 : entreprises floutées ou nom neutre).
+		$raw = method_exists( 'LP_DB', 'mask' );
+		foreach ( ( $raw ? LP_DB::titles( true, true ) : LP_DB::titles( true ) ) as $t ) {
 			$by[ self::norm( $t['nom'] ) ] = $t;
 		}
 		$labels = array(
@@ -97,8 +99,15 @@ class ELP_Board {
 					$c['type'] = 'vide';
 					$c['nom']  = $r[1];
 				} else {
+					$m            = $raw ? LP_DB::mask( $t ) : $t;
 					$c['titre']   = (int) $t['id'];
-					$c['nom']     = $t['nom'];
+					$c['k']       = substr( md5( self::norm( $t['nom'] ) ), 0, 10 ); // pour les cartes qui nomment une entreprise
+					$c['nom']     = $m['nom'];
+					if ( ! empty( $m['neutre'] ) ) {
+						$c['flou']     = ! empty( $m['flou'] );
+						$c['flou_nom'] = (string) ( $m['flou_nom'] ?? '' );
+						$t['logo']     = '';
+					}
 					$c['kind']    = $t['type'];
 					$c['groupe']  = $t['groupe'];
 					$c['couleur'] = $t['couleur'];
@@ -141,8 +150,9 @@ class ELP_Board {
 	/** Case d'un titre par son nom (cartes « Livraison urgente »), ou -1. */
 	public static function case_of_name( $nom ) {
 		$n = self::norm( $nom );
+		$k = substr( md5( $n ), 0, 10 );
 		foreach ( self::cases() as $c ) {
-			if ( isset( $c['nom'] ) && self::norm( $c['nom'] ) === $n ) {
+			if ( ( isset( $c['k'] ) && $c['k'] === $k ) || ( isset( $c['nom'] ) && self::norm( $c['nom'] ) === $n ) ) {
 				return (int) $c['i'];
 			}
 		}
