@@ -4,7 +4,7 @@ Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 8.1
 Requires Plugins: logipoly
-Stable tag: 1.14.0
+Stable tag: 1.14.1
 License: GPLv2 or later
 
 La version entièrement virtuelle de logiPOLY : plateau, dés, pions et argent sur le téléphone, et une vue beamer pour la classe.
@@ -23,6 +23,9 @@ e-logiPOLY s'appuie entièrement sur LogiPOLY (1.9.2 ou plus récent) : mêmes p
 * Fin de partie : classement par fortune (argent + titres au prix d'achat) et PDF des questions.
 
 == Changelog ==
+
+= 1.14.1 =
+* Même menu que LogiPOLY dans l'administration : Mes parties, Nouvelle partie, Parties en ligne, Cartes Chance, Banque de questions, Titres de propriété, Guide de l'enseignant, Réglages. Les pages Cartes, Banque, Titres et Réglages sont celles de LogiPOLY (mêmes données) ; avec LogiPOLY 1.15.1, on reste dans le menu e-logiPOLY après un enregistrement.
 
 = 1.14.0 =
 * Nouveau mode « S'entraîner seul » (Mission révision, repris d'alpEDIA 0.10.0), sur l'accueil de l'appli : modules au choix, 15, 25 ou 35 lancers, 3 niveaux (débutant, confirmé, expert : argent de départ et temps par question). Questions à propositions seulement.

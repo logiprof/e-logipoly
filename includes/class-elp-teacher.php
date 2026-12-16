@@ -27,6 +27,7 @@ class ELP_Teacher {
 		add_action( 'template_redirect', array( __CLASS__, 'actions' ), 5 );
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ), 25 );
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'admin_assets' ) );
+		add_filter( 'logipoly_admin_page', array( __CLASS__, 'map_page' ) );
 	}
 
 	/* ------------------------------------------------------------ Pages du site */
@@ -129,7 +130,58 @@ class ELP_Teacher {
 		add_submenu_page( 'elp-parties', 'Mes parties e-logiPOLY', 'Mes parties', $cap, 'elp-parties', array( __CLASS__, 'admin_list' ) );
 		add_submenu_page( 'elp-parties', 'Nouvelle partie e-logiPOLY', 'Nouvelle partie', $cap, 'elp-nouvelle', array( __CLASS__, 'admin_new' ) );
 		add_submenu_page( 'elp-parties', 'Parties en ligne', 'Parties en ligne', $cap, 'elp-en-ligne', array( __CLASS__, 'admin_online' ) );
-		add_submenu_page( 'elp-parties', 'Guide e-logiPOLY', 'Guide', $cap, 'elp-guide', array( __CLASS__, 'admin_guide' ) );
+		// 1.14.1 : même menu que LogiPOLY. Ces pages sont celles de LogiPOLY (mêmes cartes, titres, banque et réglages).
+		foreach ( self::LP_PAGES as $slug => $page ) {
+			if ( 'elp-guide' === $slug ) {
+				add_submenu_page( 'elp-parties', 'Guide de l’enseignant e-logiPOLY', 'Guide de l’enseignant', $cap, 'elp-guide', array( __CLASS__, 'admin_guide' ) );
+				continue;
+			}
+			if ( ! method_exists( 'LP_Admin', $page[1] ) ) {
+				continue;
+			}
+			add_submenu_page( 'elp-parties', $page[0], $page[0], 'elp-reglages' === $slug ? 'manage_options' : $cap, $slug, array( __CLASS__, 'lp_page' ) );
+		}
+	}
+
+	/** Menu e-logiPOLY : page => [ titre, page de LogiPOLY ], dans l'ordre du menu de LogiPOLY. */
+	const LP_PAGES = array(
+		'elp-cartes'   => array( 'Cartes Chance', 'page_cards', 'logipoly-cartes' ),
+		'elp-banque'   => array( 'Banque de questions', 'page_bank', 'logipoly-banque' ),
+		'elp-titres'   => array( 'Titres de propriété', 'page_titles', 'logipoly-titres' ),
+		'elp-guide'    => array( 'Guide de l’enseignant', '', '' ),
+		'elp-reglages' => array( 'Réglages', 'page_settings', 'logipoly-reglages' ),
+	);
+
+	/** Affiche dans le menu e-logiPOLY la page correspondante de LogiPOLY. */
+	public static function lp_page() {
+		$slug = sanitize_key( (string) ( $_GET['page'] ?? '' ) ); // phpcs:ignore
+		$page = self::LP_PAGES[ $slug ] ?? null;
+		if ( ! $page || ! $page[1] ) {
+			return;
+		}
+		LP_Admin::$front = '';
+		call_user_func( array( 'LP_Admin', $page[1] ) );
+	}
+
+	/**
+	 * Les liens et les retours après un enregistrement (LogiPOLY 1.15.1) restent dans le menu e-logiPOLY
+	 * quand on y est : logipoly-titres → elp-titres, etc.
+	 */
+	public static function map_page( $page ) {
+		$cur = (string) ( $_GET['page'] ?? '' ); // phpcs:ignore
+		if ( '' === $cur || 'admin-post.php' === basename( (string) ( $_SERVER['SCRIPT_NAME'] ?? '' ) ) ) { // phpcs:ignore
+			wp_parse_str( (string) wp_parse_url( (string) wp_get_referer(), PHP_URL_QUERY ), $q );
+			$cur = (string) ( $q['page'] ?? $cur );
+		}
+		if ( 0 !== strpos( $cur, 'elp-' ) ) {
+			return $page;
+		}
+		foreach ( self::LP_PAGES as $slug => $p ) {
+			if ( $p[2] && $p[2] === $page ) {
+				return $slug;
+			}
+		}
+		return $page;
 	}
 
 	public static function admin_list() {
